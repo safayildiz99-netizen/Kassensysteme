@@ -258,3 +258,27 @@
   .event-mode-switch{grid-template-columns:1fr}
   .event-duplicate-actions{grid-template-columns:1fr}
 }
+
+/* Firmen- und Kassenrechte */
+.company-admin-section,.company-rights-list{margin:18px 0;padding:16px;border:1px solid #dfe7ed;border-radius:14px;background:#f8fafb}
+.company-admin-section h3,.company-rights-list h3{margin:0 0 12px;color:#18324a}
+.company-create-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.company-create-form>label,.company-custom-name{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:800;color:#52687b}
+.company-create-form input{padding:10px 11px;border:1px solid #d4dfe7;border-radius:9px;font:inherit;background:#fff}
+.company-create-form>button{grid-column:1/-1;border:0;border-radius:10px;padding:11px 14px;background:#153a5b;color:#fff;font-weight:900}
+.company-permission-box{grid-column:1/-1;padding:12px;border:1px solid #dde7ee;border-radius:11px;background:#fff}
+.company-permission-box>strong{display:block;margin-bottom:9px;color:#233f58}
+.company-permission-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.company-permission-grid label,.company-custom-toggle{display:flex!important;flex-direction:row!important;align-items:center;gap:7px!important;padding:8px 9px;border:1px solid #e1e8ed;border-radius:9px;background:#fbfcfd;font-size:12px!important;font-weight:750!important}
+.company-permission-grid input,.company-custom-toggle input{width:16px;height:16px;margin:0}
+.company-custom-name{margin-top:10px}
+.company-custom-toggle{margin-top:8px}
+.company-rights-list>article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid #e3e9ee}
+.company-rights-list>article:last-child{border-bottom:0}
+.company-rights-list article>div>small{display:block;color:#788b9d;margin-top:3px;line-height:1.35}
+.company-rights-list article>button{border:1px solid #d4dfe7;background:#fff;border-radius:8px;padding:8px 10px;font-weight:800;color:#2d4d68}
+.company-rights-editor{grid-column:1/-1;padding:11px;border-radius:10px;background:#fff;border:1px solid #dbe5ec}
+.company-rights-actions{display:flex;gap:7px;margin-top:9px}
+.company-rights-actions button{border:0;border-radius:8px;padding:8px 11px;font-weight:850;background:#173c5c;color:#fff}
+.company-rights-actions button+button{background:#edf1f4;color:#516778}
+@media(max-width:680px){.company-create-form,.company-permission-grid{grid-template-columns:1fr}.company-rights-list>article{grid-template-columns:1fr}.company-rights-list article>button{justify-self:start}}
