@@ -168,3 +168,11 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Die Anzeige zeigt erst „LIVE“, sobald tatsächlich Kassendaten empfangen wurden.
 - Live-Anzeige ist serverseitig auf Firmenebene gruppiert; Konten derselben Firma können dieselbe Kundenanzeige sehen.
 - Der normale Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Live-Kundenansicht – Payload Fix
+- Große Base64-Logos werden nicht mehr in jedem Live-Heartbeat übertragen.
+- Dadurch bleibt der Live-Payload klein genug für Supabase und HTTP 413 wird vermieden.
+- Das eigentliche Logo in der Kasse bleibt unverändert.
+- Artikel, Gesamtbetrag, Zahlungsart, gegebenes Geld und Rückgeld werden weiterhin live übertragen.
+- Produkt-Barcode-Scanner unverändert.

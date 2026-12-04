@@ -212,11 +212,12 @@ export default function Home(){
   const customerModePayment:"Bar"|"Karte"|null=customerModePaid?(customerFinalReceipt.payment==="Bar"?"Bar":"Karte"):payment==="cash"?"Bar":payment==="card"?"Karte":null;
   const customerModeGiven=customerModePaid?Number(customerFinalReceipt.given||0):payment==="cash"?Number(cash.replace(",", ".")||0):0;
   const customerModeChange=customerModePaid?Number(customerFinalReceipt.change||0):payment==="cash"?Math.max(0,customerModeGiven-payableTotal):0;
+  const customerLiveLogo=(()=>{const value=String(settings.logo||"");return value&&!value.startsWith("data:")&&value.length<12000?value:""})();
   const localCustomerPayload=():CustomerDisplayPayload=>({
     status:customerModeStatus,
     storeName:settings.storeName||"Kassenspiel",
     storeType:String(storeType||""),
-    logo:settings.logo||"",
+    logo:customerLiveLogo,
     items:customerModeItems,
     total:customerModeTotal,
     payment:customerModePayment,
