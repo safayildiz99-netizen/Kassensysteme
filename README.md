@@ -159,3 +159,12 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Die Kundenansicht empfängt Artikel, Gesamtbetrag, Zahlungsart, gegebenes Geld und Rückgeld live über Supabase.
 - Das Kunden-Gerät sendet keine Kassendaten zurück und überschreibt den Warenkorb nicht.
 - Der normale Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Live-Kundenansicht – Heartbeat Fix
+- Kassen-Gerät sendet den Kundenbildschirm jetzt als dauerhaften Live-Heartbeat.
+- Änderungen werden sofort übertragen; unveränderte Daten werden mindestens alle 1,5 Sekunden bestätigt.
+- Kunden-Gerät fragt ungefähr alle 350 ms ab.
+- Die Anzeige zeigt erst „LIVE“, sobald tatsächlich Kassendaten empfangen wurden.
+- Live-Anzeige ist serverseitig auf Firmenebene gruppiert; Konten derselben Firma können dieselbe Kundenanzeige sehen.
+- Der normale Produkt-Barcode-Scanner wurde nicht verändert.

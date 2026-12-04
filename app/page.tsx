@@ -173,7 +173,7 @@ export default function Home(){
 
 
   const accountSaveTimerRef=useRef<number|null>(null),accountPollTimerRef=useRef<number|null>(null),lastRemoteStateRef=useRef(0),skipNextAccountSaveRef=useRef(false),localAccountSavePendingRef=useRef(false);
-  const customerPollBusyRef=useRef(false),customerPushTimerRef=useRef<number|null>(null);
+  const customerPollBusyRef=useRef(false),customerPushTimerRef=useRef<number|null>(null),customerSenderIntervalRef=useRef<number|null>(null),customerLastPayloadRef=useRef(""),customerLastPushAtRef=useRef(0);
 
   const emptyAccountState=():AccountState=>({customProducts:[],priceOverrides:{},coupons:[],settings:{storeName:"Mein Supermarkt",logo:""},sales:0,transactions:0,stocks:{},customStores:[],receiptHistory:[],eventScanHistory:[]});
   const readLegacyAccountState=():AccountState=>{try{return{customProducts:JSON.parse(localStorage.getItem("kassenspiel-products")||"[]"),priceOverrides:JSON.parse(localStorage.getItem("kassenspiel-price-overrides")||"{}"),coupons:JSON.parse(localStorage.getItem("kassenspiel-coupons")||"[]"),settings:JSON.parse(localStorage.getItem("kassenspiel-settings")||"null")||{storeName:"Mein Supermarkt",logo:""},sales:Number(localStorage.getItem("kassenspiel-sales")||0),transactions:Number(localStorage.getItem("kassenspiel-transactions")||0),stocks:JSON.parse(localStorage.getItem("kassenspiel-stocks")||"{}"),customStores:JSON.parse(localStorage.getItem("kassenspiel-custom-stores")||"[]"),receiptHistory:JSON.parse(localStorage.getItem("kassenspiel-receipts")||"[]"),eventScanHistory:JSON.parse(localStorage.getItem("kassenspiel-v16-event-scans")||"[]")}}catch{return emptyAccountState()}};
@@ -202,7 +202,7 @@ export default function Home(){
   const categories=Array.from(new Set(["Alle",...products.map(p=>p.category)]));
   const visibleProducts=useMemo(()=>products.filter(p=>{const q=search.trim().toLowerCase();return(category==="Alle"||p.category===category)&&(!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q))}),[products,category,search]);
   const rawSubtotal=cart.reduce((s,i)=>s+i.price*i.quantity,0),subtotal=Math.max(0,rawSubtotal),tax=subtotal-subtotal/1.19,itemCount=cart.filter(i=>i.price>=0).reduce((s,i)=>s+i.quantity,0),typedPaymentTotal=Number(paymentAmount.replace(",",".")),payableTotal=Number.isFinite(typedPaymentTotal)&&typedPaymentTotal>0?typedPaymentTotal:subtotal,change=Math.max(0,Number(cash.replace(",",".")||0)-payableTotal);
-  const openCustomerDisplay=()=>{setRemoteCustomerData(null);setCustomerLiveError("");setCustomerLiveConnected(false);setShowCustomerMode(true);setNotice("Live-Kundenansicht aktiv")};
+  const openCustomerDisplay=()=>{setRemoteCustomerData(null);setCustomerLiveError("");setCustomerLiveConnected(false);customerLastPayloadRef.current="";setShowCustomerMode(true);setNotice("Live-Kundenansicht aktiv")};
   const customerModePaid=!!customerFinalReceipt&&cart.length===0&&!payment;
   const customerModeSourceItems=customerModePaid?customerFinalReceipt.items:cart;
   const customerModeItems:CustomerDisplayItem[]=customerModeSourceItems.map((item,index)=>({id:String(item.id)+"-"+index,name:item.name,quantity:item.quantity,unit:item.unit,unitPrice:item.price,total:item.price*item.quantity}));
@@ -227,9 +227,27 @@ export default function Home(){
   });
   useEffect(()=>{
     if(!loggedIn||!currentAuthUser||showCustomerMode)return;
-    if(customerPushTimerRef.current)window.clearTimeout(customerPushTimerRef.current);
-    customerPushTimerRef.current=window.setTimeout(()=>{void displaySync("set",{payload:localCustomerPayload()}).catch(()=>{})},90);
-    return()=>{if(customerPushTimerRef.current)window.clearTimeout(customerPushTimerRef.current)};
+    let cancelled=false;
+    const push=async(force=false)=>{
+      if(cancelled)return;
+      const payload=localCustomerPayload();
+      const signature=JSON.stringify({...payload,updatedAt:0});
+      const now=Date.now();
+      if(!force&&signature===customerLastPayloadRef.current&&now-customerLastPushAtRef.current<1500)return;
+      try{
+        await displaySync("set",{payload});
+        if(cancelled)return;
+        customerLastPayloadRef.current=signature;
+        customerLastPushAtRef.current=now;
+      }catch{}
+    };
+    void push(true);
+    customerSenderIntervalRef.current=window.setInterval(()=>void push(false),300);
+    return()=>{
+      cancelled=true;
+      if(customerSenderIntervalRef.current)window.clearInterval(customerSenderIntervalRef.current);
+      customerSenderIntervalRef.current=null;
+    };
   },[loggedIn,currentAuthUser?.id,showCustomerMode,cart,subtotal,payment,payableTotal,cash,paymentCoupon,customerFinalReceipt,settings.storeName,settings.logo,storeType]);
   useEffect(()=>{
     if(!loggedIn||!currentAuthUser||!showCustomerMode)return;
@@ -732,7 +750,7 @@ export default function Home(){
         {customerViewData.logo?<img src={customerViewData.logo} alt="Logo"/>:<div className="customer-display-mark"><span/><span/><span/></div>}
         <div><strong>{customerViewData.storeName||"Kassenspiel"}</strong><small>{customerViewData.storeType||"Live-Kundenansicht"}</small></div>
       </div>
-      <div className={`customer-live-pill ${customerLiveConnected?"online":"offline"}`}><i/>{customerLiveConnected?"LIVE":"VERBINDUNG..."}</div>
+      <div className={`customer-live-pill ${customerLiveConnected&&remoteCustomerData?"online":"offline"}`}><i/>{customerLiveConnected&&remoteCustomerData?"LIVE":"WARTET AUF KASSE"}</div>
       <div className="customer-display-clock">{clock}</div>
       <button className="customer-return-cashier" onClick={()=>{setShowCustomerMode(false);setRemoteCustomerData(null);setCustomerLiveConnected(false)}}>← Kasse</button>
     </header>
@@ -740,8 +758,8 @@ export default function Home(){
     {customerLiveError&&<div className="customer-live-error">{customerLiveError}</div>}
     {!remoteCustomerData&&customerLiveConnected?<section className="customer-welcome">
       <div className="customer-welcome-icon">⌛</div>
-      <h1>Kasse verbunden</h1>
-      <p>Warte auf den ersten Einkauf am anderen Gerät.</p>
+      <h1>Warte auf die Kasse</h1>
+      <p>Auf dem Kassen-Gerät einen Laden öffnen. Die Artikel erscheinen danach automatisch hier.</p>
     </section>:customerViewData.status==="idle"?<section className="customer-welcome">
       <div className="customer-welcome-icon">✓</div>
       <h1>Willkommen!</h1>
