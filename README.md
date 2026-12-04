@@ -140,3 +140,13 @@ Das Supabase-Projekt „Kassensystem“ war pausiert und wurde wieder gestartet.
 Vercel-TypeScript-Fehler `Cannot find name 'managedUsers'` behoben.
 Die Eventkasse verwendet jetzt dieselbe vorhandene Kontenliste `visibleManagedUsers`
 wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
+
+
+## Aktuelle Version – Firmenrechte + Firmen-Sync + AirPlay-Kundenmodus
+- Login nutzt die aktive Supabase-Synchronisierung.
+- Öffentliche Firmenregistrierung entfernt; Firmen werden vom Groß-Admin erstellt.
+- Groß-Admin kann pro Firma erlaubte Kassen/Läden festlegen.
+- Firmen-Admin und Mitarbeiter derselben Firma teilen Produkte und Kassendaten über die serverseitige Firmensynchronisierung.
+- Kundenmodus läuft im selben Fenster und eignet sich für AirPlay/Bildschirmspiegelung.
+- Kundenmodus zeigt Artikel, Gesamtbetrag, Zahlungsart, gegebenes Geld und Rückgeld.
+- Der vorhandene Produkt-Barcode-Scanner wurde nicht verändert.
