@@ -150,3 +150,12 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Kundenmodus läuft im selben Fenster und eignet sich für AirPlay/Bildschirmspiegelung.
 - Kundenmodus zeigt Artikel, Gesamtbetrag, Zahlungsart, gegebenes Geld und Rückgeld.
 - Der vorhandene Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Live-Kundenansicht auf zweitem Gerät
+- Zwei Geräte können sich mit demselben Kassenspiel-Konto anmelden.
+- Gerät 1 bleibt die Kasse und sendet Warenkorb/Zahlungsstatus automatisch.
+- Gerät 2 öffnet direkt nach dem Login „Kundenansicht auf diesem Gerät“.
+- Die Kundenansicht empfängt Artikel, Gesamtbetrag, Zahlungsart, gegebenes Geld und Rückgeld live über Supabase.
+- Das Kunden-Gerät sendet keine Kassendaten zurück und überschreibt den Warenkorb nicht.
+- Der normale Produkt-Barcode-Scanner wurde nicht verändert.

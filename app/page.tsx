@@ -53,6 +53,15 @@ const companyAdminSync=async(action:string,data:Record<string,unknown>={})=>{
   if(!response.ok||result?.ok===false)throw new Error(result?.error||"Firmenverwaltung fehlgeschlagen");
   return result;
 };
+const DISPLAY_SYNC_URL="https://uadlijkvzghxkwqgovmd.supabase.co/functions/v1/kassenspiel-display-sync";
+const displaySync=async(action:string,data:Record<string,unknown>={})=>{
+  const token=typeof window!=="undefined"?localStorage.getItem(AUTH_SESSION_KEY)||"":"";
+  if(!token)throw new Error("Bitte neu anmelden.");
+  const response=await fetch(DISPLAY_SYNC_URL,{method:"POST",headers:{"content-type":"application/json","apikey":ACCOUNT_SYNC_KEY,"authorization":`Bearer ${token}`},body:JSON.stringify({action,...data}),cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result?.ok===false)throw new Error(result?.error||"Live-Kundenansicht nicht erreichbar");
+  return result;
+};
 const defaultAuthCompany:AuthCompany={id:"star-markt",name:"Star Markt",code:"STAR-001",createdAt:Date.now()};
 const defaultSuperAdmin:AuthUser={id:"global-admin",companyId:null,username:"admin",password:"1234",displayName:"Großer Admin",role:"superadmin",active:true,createdAt:Date.now()};
 const authUid=()=>`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
@@ -140,6 +149,7 @@ export default function Home(){
   const [payment,setPayment]=useState<null|"cash"|"card">(null),[paymentAmount,setPaymentAmount]=useState(""),[cash,setCash]=useState(""),[paymentCouponCode,setPaymentCouponCode]=useState(""),[paymentCoupon,setPaymentCoupon]=useState<Coupon|null>(null),[paymentCouponError,setPaymentCouponError]=useState(""),[receipt,setReceipt]=useState<Receipt|null>(null),[sales,setSales]=useState(0),[transactions,setTransactions]=useState(0),[clock,setClock]=useState("--:--");
   const [customerFinalReceipt,setCustomerFinalReceipt]=useState<Receipt|null>(null);
   const [showCustomerMode,setShowCustomerMode]=useState(false);
+  const [remoteCustomerData,setRemoteCustomerData]=useState<CustomerDisplayPayload|null>(null),[customerLiveConnected,setCustomerLiveConnected]=useState(false),[customerLiveError,setCustomerLiveError]=useState("");
   const [showProduct,setShowProduct]=useState(false),[productError,setProductError]=useState(""),[autoImageLoading,setAutoImageLoading]=useState(false),[showSettings,setShowSettings]=useState(false),[logoDraft,setLogoDraft]=useState(""),[storeDraft,setStoreDraft]=useState("Mein Supermarkt");
   const [receiptHistory,setReceiptHistory]=useState<Receipt[]>([]),[showHistory,setShowHistory]=useState(false),[editingReceipt,setEditingReceipt]=useState<Receipt|null>(null);
   const [showPrintManager,setShowPrintManager]=useState(false),[printSelection,setPrintSelection]=useState<string[]>([]);
@@ -163,6 +173,7 @@ export default function Home(){
 
 
   const accountSaveTimerRef=useRef<number|null>(null),accountPollTimerRef=useRef<number|null>(null),lastRemoteStateRef=useRef(0),skipNextAccountSaveRef=useRef(false),localAccountSavePendingRef=useRef(false);
+  const customerPollBusyRef=useRef(false),customerPushTimerRef=useRef<number|null>(null);
 
   const emptyAccountState=():AccountState=>({customProducts:[],priceOverrides:{},coupons:[],settings:{storeName:"Mein Supermarkt",logo:""},sales:0,transactions:0,stocks:{},customStores:[],receiptHistory:[],eventScanHistory:[]});
   const readLegacyAccountState=():AccountState=>{try{return{customProducts:JSON.parse(localStorage.getItem("kassenspiel-products")||"[]"),priceOverrides:JSON.parse(localStorage.getItem("kassenspiel-price-overrides")||"{}"),coupons:JSON.parse(localStorage.getItem("kassenspiel-coupons")||"[]"),settings:JSON.parse(localStorage.getItem("kassenspiel-settings")||"null")||{storeName:"Mein Supermarkt",logo:""},sales:Number(localStorage.getItem("kassenspiel-sales")||0),transactions:Number(localStorage.getItem("kassenspiel-transactions")||0),stocks:JSON.parse(localStorage.getItem("kassenspiel-stocks")||"{}"),customStores:JSON.parse(localStorage.getItem("kassenspiel-custom-stores")||"[]"),receiptHistory:JSON.parse(localStorage.getItem("kassenspiel-receipts")||"[]"),eventScanHistory:JSON.parse(localStorage.getItem("kassenspiel-v16-event-scans")||"[]")}}catch{return emptyAccountState()}};
@@ -191,7 +202,7 @@ export default function Home(){
   const categories=Array.from(new Set(["Alle",...products.map(p=>p.category)]));
   const visibleProducts=useMemo(()=>products.filter(p=>{const q=search.trim().toLowerCase();return(category==="Alle"||p.category===category)&&(!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q))}),[products,category,search]);
   const rawSubtotal=cart.reduce((s,i)=>s+i.price*i.quantity,0),subtotal=Math.max(0,rawSubtotal),tax=subtotal-subtotal/1.19,itemCount=cart.filter(i=>i.price>=0).reduce((s,i)=>s+i.quantity,0),typedPaymentTotal=Number(paymentAmount.replace(",",".")),payableTotal=Number.isFinite(typedPaymentTotal)&&typedPaymentTotal>0?typedPaymentTotal:subtotal,change=Math.max(0,Number(cash.replace(",",".")||0)-payableTotal);
-  const openCustomerDisplay=()=>{setShowCustomerMode(true);setNotice("Kundenmodus aktiv · AirPlay zeigt dieselbe Ansicht");setTimeout(()=>{try{document.documentElement.requestFullscreen?.()}catch{}},0)};
+  const openCustomerDisplay=()=>{setRemoteCustomerData(null);setCustomerLiveError("");setCustomerLiveConnected(false);setShowCustomerMode(true);setNotice("Live-Kundenansicht aktiv")};
   const customerModePaid=!!customerFinalReceipt&&cart.length===0&&!payment;
   const customerModeSourceItems=customerModePaid?customerFinalReceipt.items:cart;
   const customerModeItems:CustomerDisplayItem[]=customerModeSourceItems.map((item,index)=>({id:String(item.id)+"-"+index,name:item.name,quantity:item.quantity,unit:item.unit,unitPrice:item.price,total:item.price*item.quantity}));
@@ -201,6 +212,51 @@ export default function Home(){
   const customerModePayment:"Bar"|"Karte"|null=customerModePaid?(customerFinalReceipt.payment==="Bar"?"Bar":"Karte"):payment==="cash"?"Bar":payment==="card"?"Karte":null;
   const customerModeGiven=customerModePaid?Number(customerFinalReceipt.given||0):payment==="cash"?Number(cash.replace(",", ".")||0):0;
   const customerModeChange=customerModePaid?Number(customerFinalReceipt.change||0):payment==="cash"?Math.max(0,customerModeGiven-payableTotal):0;
+  const localCustomerPayload=():CustomerDisplayPayload=>({
+    status:customerModeStatus,
+    storeName:settings.storeName||"Kassenspiel",
+    storeType:String(storeType||""),
+    logo:settings.logo||"",
+    items:customerModeItems,
+    total:customerModeTotal,
+    payment:customerModePayment,
+    given:customerModePayment==="Bar"?customerModeGiven:undefined,
+    change:customerModePayment==="Bar"?customerModeChange:undefined,
+    receiptNumber:customerModePaid?customerFinalReceipt?.number:undefined,
+    updatedAt:Date.now()
+  });
+  useEffect(()=>{
+    if(!loggedIn||!currentAuthUser||showCustomerMode)return;
+    if(customerPushTimerRef.current)window.clearTimeout(customerPushTimerRef.current);
+    customerPushTimerRef.current=window.setTimeout(()=>{void displaySync("set",{payload:localCustomerPayload()}).catch(()=>{})},90);
+    return()=>{if(customerPushTimerRef.current)window.clearTimeout(customerPushTimerRef.current)};
+  },[loggedIn,currentAuthUser?.id,showCustomerMode,cart,subtotal,payment,payableTotal,cash,paymentCoupon,customerFinalReceipt,settings.storeName,settings.logo,storeType]);
+  useEffect(()=>{
+    if(!loggedIn||!currentAuthUser||!showCustomerMode)return;
+    let cancelled=false;
+    setCustomerLiveConnected(false);
+    setCustomerLiveError("");
+    const poll=async()=>{
+      if(cancelled||customerPollBusyRef.current)return;
+      customerPollBusyRef.current=true;
+      try{
+        const result=await displaySync("get");
+        if(cancelled)return;
+        if(result?.payload&&typeof result.payload==="object")setRemoteCustomerData(result.payload as CustomerDisplayPayload);
+        setCustomerLiveConnected(true);
+        setCustomerLiveError("");
+      }catch(error){
+        if(!cancelled){
+          setCustomerLiveConnected(false);
+          setCustomerLiveError(error instanceof Error?error.message:"Live-Verbindung unterbrochen");
+        }
+      }finally{customerPollBusyRef.current=false}
+    };
+    void poll();
+    const timer=window.setInterval(()=>void poll(),350);
+    return()=>{cancelled=true;window.clearInterval(timer);customerPollBusyRef.current=false};
+  },[loggedIn,currentAuthUser?.id,showCustomerMode]);
+  const customerViewData:CustomerDisplayPayload=remoteCustomerData||{status:"idle",storeName:"Kassenspiel",storeType:"Live-Kundenansicht",logo:"",items:[],total:0,payment:null,updatedAt:0};
   useEffect(()=>{if(cart.length&&customerFinalReceipt)setCustomerFinalReceipt(null)},[cart.length,customerFinalReceipt]);
   const printReceipts=printSelection.map(id=>receiptHistory.find(record=>record.id===id)).filter((record):record is Receipt=>!!record);
   const measureBase=measuringItem?measureData(measuringItem.baseUnit||measuringItem.unit):null,measureTarget=measureData(`1 ${measureUnit}`),measureValue=Number(measureAmount.replace(",",".")),measurePreview=measuringItem&&measureBase&&measureTarget&&measureBase.group===measureTarget.group&&Number.isFinite(measureValue)&&measureValue>0?Math.round(((measuringItem.basePrice??measuringItem.price)*(measureValue*measureTarget.factor)/(measureBase.amount*measureBase.factor))*100)/100:null;
@@ -670,7 +726,53 @@ export default function Home(){
 
   if(!loggedIn)return <main className="login-page"><section className="login-card auth-login-card"><div className="login-brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Supermarkt-Kassensimulator</small></div></div>{authView==="login"&&<><div className="login-copy"><span>GESCHÜTZTER KASSENBEREICH</span><h1>An der Kasse anmelden</h1><p>Melde dich mit deinem Kassenkonto an.</p></div><form onSubmit={login}><label>Benutzername<input autoFocus value={username} onChange={e=>setUsername(e.target.value)} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Passwort"/></label>{loginError&&<p className="login-error">{loginError}</p>}{authNotice&&<p className="login-success">{authNotice}</p>}<button>Anmelden →</button></form><div className="auth-login-actions"><button onClick={()=>{setAuthView("employee");setLoginError("");setAuthNotice("")}}>Mitarbeiter registrieren</button></div></>}{authView==="company"&&<><div className="login-copy"><span>FIRMENKONTO</span><h1>Firma registrieren</h1><p>Erstellt eine Firma mit einem eigenen Firmen-Admin.</p></div><form onSubmit={registerCompany}><label>Firmenname<input autoFocus value={companySignup.companyName} onChange={e=>setCompanySignup({...companySignup,companyName:e.target.value})} placeholder="z. B. Yildiz Markt"/></label><label>Name des Firmen-Admins<input value={companySignup.displayName} onChange={e=>setCompanySignup({...companySignup,displayName:e.target.value})} placeholder="Vor- und Nachname"/></label><label>Benutzername<input value={companySignup.username} onChange={e=>setCompanySignup({...companySignup,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={companySignup.password} onChange={e=>setCompanySignup({...companySignup,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label>{loginError&&<p className="login-error">{loginError}</p>}<button>Firmenkonto erstellen →</button></form><button className="auth-back-button" onClick={()=>{setAuthView("login");setLoginError("")}}>← Zur Anmeldung</button></>}{authView==="employee"&&<><div className="login-copy"><span>MITARBEITERKONTO</span><h1>Mitarbeiter registrieren</h1><p>Du brauchst den Firmen-Code deines Betriebs.</p></div><form onSubmit={registerEmployee}><label>Firmen-Code<input autoFocus value={employeeSignup.companyCode} onChange={e=>setEmployeeSignup({...employeeSignup,companyCode:e.target.value.toUpperCase()})} placeholder="z. B. STAR-001"/></label><label>Name<input value={employeeSignup.displayName} onChange={e=>setEmployeeSignup({...employeeSignup,displayName:e.target.value})} placeholder="Vor- und Nachname"/></label><label>Benutzername<input value={employeeSignup.username} onChange={e=>setEmployeeSignup({...employeeSignup,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={employeeSignup.password} onChange={e=>setEmployeeSignup({...employeeSignup,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label>{loginError&&<p className="login-error">{loginError}</p>}<button>Mitarbeiterkonto erstellen →</button></form><button className="auth-back-button" onClick={()=>{setAuthView("login");setLoginError("")}}>← Zur Anmeldung</button></>}</section></main>;
 
-  if(!storeType)return <main className="store-select-page"><section className="store-select-card"><div className="login-brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Wähle dein Geschäft</small></div></div><span className="modal-kicker">SPIEL STARTEN</span><h1>Welche Kasse möchtest du öffnen?</h1><p>Jeder Laden hat ein eigenes Sortiment. „Alle“ enthält alle Produkte gemeinsam.</p><div className="store-choice-grid">{availableStoreOptions.map(option=>{const isEvent=option.type==="Event";const count=isEvent?eventScanHistory.length:option.type==="Alle"?allProducts.length:allProducts.filter(p=>p.storeType===option.type).length;return <button key={option.type} onClick={()=>{setStoreType(option.type);setCategory("Alle");setNotice(`${option.type} geöffnet`)}}><span>{option.icon}</span><strong>{option.type}</strong><small>{option.description}<br/><b>{count} {isEvent?"Tickets":"Produkte"}</b></small></button>})}{canCreateCustomStore&&<button className="create-store-choice" onClick={async()=>{const name=window.prompt("Wie soll der neue Laden heißen?","")?.trim();if(!name)return;if(allStoreOptions.some(s=>s.type.toLowerCase()===name.toLowerCase())){setNotice("Diesen Laden gibt es bereits");return}try{if(currentAuthUser?.role!=="superadmin"){const result=await companyAdminSync("add_company_store",{name});applyAuthPayload(result);try{const permissions=await companyAdminSync("get_permissions");if(Array.isArray(permissions.companies))setAuthCompanies(permissions.companies)}catch{}}const next={type:name,icon:"＋",description:"Eigener Laden · startet mit 0 Produkten"};setCustomStores(current=>[...current,next]);setStoreType(name);setCategory("Alle");setNotice(`${name} erstellt · 0 Produkte`)}catch(error){setNotice(error instanceof Error?error.message:"Laden konnte nicht erstellt werden")}}}><span>＋</span><strong>Neuen Laden erstellen</strong><small>Eigener Laden · startet mit 0 Produkten</small></button>}</div><button className="store-logout" onClick={logout}>Zurück zur Anmeldung</button></section></main>;
+  if(showCustomerMode)return <main className="customer-display-page customer-display-inline">
+    <header className="customer-display-header">
+      <div className="customer-display-brand">
+        {customerViewData.logo?<img src={customerViewData.logo} alt="Logo"/>:<div className="customer-display-mark"><span/><span/><span/></div>}
+        <div><strong>{customerViewData.storeName||"Kassenspiel"}</strong><small>{customerViewData.storeType||"Live-Kundenansicht"}</small></div>
+      </div>
+      <div className={`customer-live-pill ${customerLiveConnected?"online":"offline"}`}><i/>{customerLiveConnected?"LIVE":"VERBINDUNG..."}</div>
+      <div className="customer-display-clock">{clock}</div>
+      <button className="customer-return-cashier" onClick={()=>{setShowCustomerMode(false);setRemoteCustomerData(null);setCustomerLiveConnected(false)}}>← Kasse</button>
+    </header>
+
+    {customerLiveError&&<div className="customer-live-error">{customerLiveError}</div>}
+    {!remoteCustomerData&&customerLiveConnected?<section className="customer-welcome">
+      <div className="customer-welcome-icon">⌛</div>
+      <h1>Kasse verbunden</h1>
+      <p>Warte auf den ersten Einkauf am anderen Gerät.</p>
+    </section>:customerViewData.status==="idle"?<section className="customer-welcome">
+      <div className="customer-welcome-icon">✓</div>
+      <h1>Willkommen!</h1>
+      <p>Die Kasse ist live verbunden.</p>
+    </section>:<div className="customer-display-content">
+      <section className="customer-items-panel">
+        <div className="customer-panel-title"><span>{customerViewData.status==="paid"?"Ihr Einkauf":"Aktueller Einkauf"}</span><b>{customerViewData.items.reduce((sum,item)=>sum+Math.max(0,item.quantity),0)} Artikel</b></div>
+        <div className="customer-items-list">
+          {customerViewData.items.map(item=><article key={item.id}>
+            <div className="customer-item-qty">{item.quantity}×</div>
+            <div className="customer-item-info"><strong>{item.name}</strong><small>{money(item.unitPrice)}{item.unit?" · "+item.unit:""}</small></div>
+            <div className="customer-item-total">{money(item.total)}</div>
+          </article>)}
+        </div>
+      </section>
+
+      <aside className={"customer-total-panel "+customerViewData.status}>
+        {customerViewData.status==="paid"&&<div className="customer-paid-badge"><span>✓</span><strong>Vielen Dank!</strong><small>{customerViewData.receiptNumber?"Bon "+customerViewData.receiptNumber:"Zahlung abgeschlossen"}</small></div>}
+        {customerViewData.status==="payment"&&<div className="customer-payment-badge"><span>{customerViewData.payment==="Karte"?"▣":"€"}</span><strong>{customerViewData.payment==="Karte"?"Kartenzahlung":"Barzahlung"}</strong></div>}
+        <div className="customer-total-main"><small>{customerViewData.status==="paid"?"Bezahlt":"Zu zahlen"}</small><strong>{money(customerViewData.total)}</strong></div>
+        {customerViewData.payment==="Bar"&&(customerViewData.status==="payment"||customerViewData.status==="paid")&&<div className="customer-cash-grid">
+          <div><small>Gegeben</small><strong>{money(Number(customerViewData.given||0))}</strong></div>
+          <div className="change"><small>Rückgeld</small><strong>{money(Number(customerViewData.change||0))}</strong></div>
+        </div>}
+        {customerViewData.status==="shopping"&&<p className="customer-scan-message">Artikel werden live von der Kasse übertragen.</p>}
+        {customerViewData.status==="paid"&&<p className="customer-thanks">Vielen Dank für Ihren Einkauf.</p>}
+      </aside>
+    </div>}
+  </main>;
+
+  if(!storeType)return <main className="store-select-page"><section className="store-select-card"><div className="login-brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Wähle dein Geschäft</small></div></div><span className="modal-kicker">SPIEL STARTEN</span><h1>Welche Kasse möchtest du öffnen?</h1><p>Jeder Laden hat ein eigenes Sortiment. „Alle“ enthält alle Produkte gemeinsam.</p><button className="store-live-customer-button" onClick={openCustomerDisplay}>📺 Kundenansicht auf diesem Gerät</button><small className="store-live-customer-help">Mit demselben Konto auf einem zweiten Handy anmelden und hier öffnen. Die Kasse auf dem anderen Gerät wird live angezeigt.</small><div className="store-choice-grid">{availableStoreOptions.map(option=>{const isEvent=option.type==="Event";const count=isEvent?eventScanHistory.length:option.type==="Alle"?allProducts.length:allProducts.filter(p=>p.storeType===option.type).length;return <button key={option.type} onClick={()=>{setStoreType(option.type);setCategory("Alle");setNotice(`${option.type} geöffnet`)}}><span>{option.icon}</span><strong>{option.type}</strong><small>{option.description}<br/><b>{count} {isEvent?"Tickets":"Produkte"}</b></small></button>})}{canCreateCustomStore&&<button className="create-store-choice" onClick={async()=>{const name=window.prompt("Wie soll der neue Laden heißen?","")?.trim();if(!name)return;if(allStoreOptions.some(s=>s.type.toLowerCase()===name.toLowerCase())){setNotice("Diesen Laden gibt es bereits");return}try{if(currentAuthUser?.role!=="superadmin"){const result=await companyAdminSync("add_company_store",{name});applyAuthPayload(result);try{const permissions=await companyAdminSync("get_permissions");if(Array.isArray(permissions.companies))setAuthCompanies(permissions.companies)}catch{}}const next={type:name,icon:"＋",description:"Eigener Laden · startet mit 0 Produkten"};setCustomStores(current=>[...current,next]);setStoreType(name);setCategory("Alle");setNotice(`${name} erstellt · 0 Produkte`)}catch(error){setNotice(error instanceof Error?error.message:"Laden konnte nicht erstellt werden")}}}><span>＋</span><strong>Neuen Laden erstellen</strong><small>Eigener Laden · startet mit 0 Produkten</small></button>}</div><button className="store-logout" onClick={logout}>Zurück zur Anmeldung</button></section></main>;
 
   if(storeType==="Event")return <main className="event-store-shell">
     <header className="topbar event-store-topbar"><div className="brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Eventkasse · {settings.storeName}</small></div></div><div className="status-pill"><i/>{eventScanStatus||"Eventkasse bereit"}</div><div className="header-actions"><button onClick={()=>setStoreType(null)}>Laden wechseln</button>{canManageAccounts&&<button onClick={()=>{setShowAccountManager(true);setAuthNotice("")}}>👥 Konten</button>}<button onClick={logout}>Abmelden</button></div></header>
@@ -691,46 +793,6 @@ export default function Home(){
     {eventScannerOverlay}
     {duplicateEventOverlay}
     {showAccountManager&&canManageAccounts&&<div className="modal-backdrop auth-manager-backdrop"><section className="auth-manager-modal"><button className="modal-close" onClick={()=>setShowAccountManager(false)}>×</button><span className="modal-kicker">KONTOVERWALTUNG</span><h2>{currentAuthUser?.role==="superadmin"?"Alle Konten verwalten":"Mitarbeiter verwalten"}</h2><p>{currentAuthUser?.role==="superadmin"?"Groß-Admin: alle Firmen, Firmen-Admins und Mitarbeiter.":`${authCompanyName(currentAuthUser?.companyId||null)} · Firmen-Admin`}</p>{currentAuthUser?.role==="superadmin"&&<><div className="company-admin-section"><h3>＋ Firma erstellen</h3><form className="company-create-form" onSubmit={createManagedCompany}><label>Firmenname<input value={companyDraft.companyName} onChange={e=>setCompanyDraft({...companyDraft,companyName:e.target.value})} placeholder="z. B. Event GmbH"/></label><label>Firmen-Admin<input value={companyDraft.displayName} onChange={e=>setCompanyDraft({...companyDraft,displayName:e.target.value})} placeholder="Name"/></label><label>Benutzername<input value={companyDraft.username} onChange={e=>setCompanyDraft({...companyDraft,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={companyDraft.password} onChange={e=>setCompanyDraft({...companyDraft,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label><div className="company-permission-box"><strong>Welche Kassen darf die Firma benutzen?</strong><div className="company-permission-grid">{companyStoreChoices.map(option=><label key={option.type}><input type="checkbox" checked={companyDraft.allowedStores.includes(option.type)} onChange={()=>toggleCompanyDraftStore(option.type)}/><span>{option.icon} {option.type}</span></label>)}</div><label className="company-custom-name">Eigener Laden nur für diese Firma<input value={companyDraft.customStoreName} onChange={e=>setCompanyDraft({...companyDraft,customStoreName:e.target.value})} placeholder="optional, z. B. Schulkiosk"/></label><label className="company-custom-toggle"><input type="checkbox" checked={companyDraft.allowCustomStore} onChange={e=>setCompanyDraft({...companyDraft,allowCustomStore:e.target.checked})}/><span>Firma darf später weitere eigene Läden erstellen</span></label></div><button type="submit">Firma + Firmen-Admin erstellen</button></form></div><div className="company-rights-list"><h3>Firmenrechte</h3>{authCompanies.map(company=><article key={company.id}><div><strong>{company.name}</strong><small>{company.code} · {(company.allowedStores||[]).join(", ")||"keine Kasse"}</small></div><button onClick={()=>editCompanyPermissions(company)}>Rechte</button>{editingCompanyId===company.id&&<div className="company-rights-editor"><div className="company-permission-grid">{companyStoreChoices.map(option=><label key={option.type}><input type="checkbox" checked={companyPermissionDraft.allowedStores.includes(option.type)} onChange={()=>togglePermissionStore(option.type)}/><span>{option.icon} {option.type}</span></label>)}</div><label className="company-custom-toggle"><input type="checkbox" checked={companyPermissionDraft.allowCustomStore} onChange={e=>setCompanyPermissionDraft({...companyPermissionDraft,allowCustomStore:e.target.checked})}/><span>Weitere eigene Läden erlauben</span></label><div className="company-rights-actions"><button onClick={saveCompanyPermissions}>Speichern</button><button onClick={()=>setEditingCompanyId(null)}>Abbrechen</button></div></div>}</article>)}</div></>}<form className="auth-create-user" onSubmit={createManagedAccount}>{currentAuthUser?.role==="superadmin"&&<label>Firma<select value={accountDraft.companyId} onChange={e=>setAccountDraft({...accountDraft,companyId:e.target.value})}><option value="">Firma auswählen</option>{authCompanies.map(c=><option value={c.id} key={c.id}>{c.name} · {c.code}</option>)}</select></label>}<label>Name<input value={accountDraft.displayName} onChange={e=>setAccountDraft({...accountDraft,displayName:e.target.value})} placeholder="Anzeigename"/></label><label>Benutzername<input value={accountDraft.username} onChange={e=>setAccountDraft({...accountDraft,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={accountDraft.password} onChange={e=>setAccountDraft({...accountDraft,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label>{currentAuthUser?.role==="superadmin"&&<label>Rolle<select value={accountDraft.role} onChange={e=>setAccountDraft({...accountDraft,role:e.target.value as AuthRole})}><option value="employee">Mitarbeiter</option><option value="company_admin">Firmen-Admin</option></select></label>}<button type="submit">＋ Konto erstellen</button></form>{authNotice&&<p className="auth-manager-notice">{authNotice}</p>}<div className="auth-account-list">{visibleManagedUsers.filter(u=>u.id!=="global-admin").map(u=><article key={u.id}><div><strong>{u.displayName}</strong><small>@{u.username} · {u.role==="company_admin"?"Firmen-Admin":"Mitarbeiter"}{currentAuthUser?.role==="superadmin"?` · ${authCompanyName(u.companyId)}`:""}</small></div><span className={u.active?"account-active":"account-blocked"}>{u.active?"Aktiv":"Gesperrt"}</span><div className="auth-account-actions"><button onClick={()=>resetManagedPassword(u.id)}>Passwort</button><button onClick={()=>toggleManagedAccount(u.id)}>{u.active?"Sperren":"Aktivieren"}</button><button className="danger" onClick={()=>deleteManagedAccount(u.id)}>Löschen</button></div></article>)}{visibleManagedUsers.filter(u=>u.id!=="global-admin").length===0&&<p className="auth-empty">Noch keine Konten vorhanden.</p>}</div></section></div>}
-  </main>;
-
-  if(showCustomerMode)return <main className="customer-display-page customer-display-inline">
-    <header className="customer-display-header">
-      <div className="customer-display-brand">
-        {settings.logo?<img src={settings.logo} alt="Logo"/>:<div className="customer-display-mark"><span/><span/><span/></div>}
-        <div><strong>{settings.storeName||"Kassenspiel"}</strong><small>{storeType||"Kundenanzeige"}</small></div>
-      </div>
-      <div className="customer-display-clock">{clock}</div>
-      <button className="customer-return-cashier" onClick={()=>{setShowCustomerMode(false);try{if(document.fullscreenElement)void document.exitFullscreen()}catch{}}}>← Kasse</button>
-    </header>
-
-    {customerModeStatus==="idle"?<section className="customer-welcome">
-      <div className="customer-welcome-icon">✓</div>
-      <h1>Willkommen!</h1>
-      <p>Wir freuen uns auf Ihren Einkauf.</p>
-    </section>:<div className="customer-display-content">
-      <section className="customer-items-panel">
-        <div className="customer-panel-title"><span>{customerModeStatus==="paid"?"Ihr Einkauf":"Aktueller Einkauf"}</span><b>{customerModeItems.reduce((sum,item)=>sum+Math.max(0,item.quantity),0)} Artikel</b></div>
-        <div className="customer-items-list">
-          {customerModeItems.map(item=><article key={item.id}>
-            <div className="customer-item-qty">{item.quantity}×</div>
-            <div className="customer-item-info"><strong>{item.name}</strong><small>{money(item.unitPrice)}{item.unit?" · "+item.unit:""}</small></div>
-            <div className="customer-item-total">{money(item.total)}</div>
-          </article>)}
-        </div>
-      </section>
-
-      <aside className={"customer-total-panel "+customerModeStatus}>
-        {customerModeStatus==="paid"&&<div className="customer-paid-badge"><span>✓</span><strong>Vielen Dank!</strong><small>{customerFinalReceipt?.number?"Bon "+customerFinalReceipt.number:"Zahlung abgeschlossen"}</small></div>}
-        {customerModeStatus==="payment"&&<div className="customer-payment-badge"><span>{customerModePayment==="Karte"?"▣":"€"}</span><strong>{customerModePayment==="Karte"?"Kartenzahlung":"Barzahlung"}</strong></div>}
-        <div className="customer-total-main"><small>{customerModeStatus==="paid"?"Bezahlt":"Zu zahlen"}</small><strong>{money(customerModeTotal)}</strong></div>
-        {customerModePayment==="Bar"&&(customerModeStatus==="payment"||customerModeStatus==="paid")&&<div className="customer-cash-grid">
-          <div><small>Gegeben</small><strong>{money(customerModeGiven)}</strong></div>
-          <div className="change"><small>Rückgeld</small><strong>{money(customerModeChange)}</strong></div>
-        </div>}
-        {customerModeStatus==="shopping"&&<p className="customer-scan-message">Ihre Artikel werden live angezeigt.</p>}
-        {customerModeStatus==="paid"&&<p className="customer-thanks">Vielen Dank für Ihren Einkauf.</p>}
-      </aside>
-    </div>}
   </main>;
 
   return <main className="pos-shell">

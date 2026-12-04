@@ -320,3 +320,23 @@
 .customer-cash-grid>div{border:1px solid #dde7ed;border-radius:15px;padding:16px;background:#fff}.customer-cash-grid small{display:block;color:#718497;font-size:13px}.customer-cash-grid strong{display:block;font-size:27px;margin-top:4px}.customer-cash-grid .change{background:#e6faef;border-color:#b9e8d1}.customer-cash-grid .change strong{color:#087a52}
 .customer-scan-message,.customer-thanks{text-align:center;color:#718497;margin:0;font-weight:700}.customer-thanks{color:#087a52}
 @media(max-width:850px){.customer-display-header{height:84px;padding:0 18px}.customer-display-mark,.customer-display-brand img{width:52px;height:52px}.customer-display-brand strong{font-size:20px;max-width:260px}.customer-display-clock{font-size:18px}.customer-display-content{grid-template-columns:1fr;padding:12px;gap:12px}.customer-total-panel{order:-1;padding:16px}.customer-total-main{padding:15px}.customer-total-main strong{font-size:42px}.customer-items-list article{grid-template-columns:46px minmax(0,1fr) auto;padding:13px 0}.customer-item-info strong{font-size:17px}.customer-item-total{font-size:18px}.customer-return-cashier{padding:8px 10px}}
+
+
+/* Geräteübergreifende Live-Kundenansicht */
+.store-live-customer-button{
+  width:100%;margin:12px 0 6px;border:0;border-radius:13px;padding:14px 18px;
+  background:#102f49;color:#fff;font-size:15px;font-weight:900;cursor:pointer
+}
+.store-live-customer-help{display:block;color:#718497;line-height:1.45;margin:0 0 16px}
+.customer-live-pill{
+  margin-left:auto;display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:999px;
+  font-size:11px;font-weight:950;letter-spacing:.07em
+}
+.customer-live-pill i{width:8px;height:8px;border-radius:50%;display:block}
+.customer-live-pill.online{background:#e5f9ef;color:#08734f}.customer-live-pill.online i{background:#16b979;box-shadow:0 0 0 4px rgba(22,185,121,.12)}
+.customer-live-pill.offline{background:#fff1e9;color:#b24f22}.customer-live-pill.offline i{background:#e97745}
+.customer-live-error{margin:12px 24px 0;padding:10px 13px;border-radius:10px;background:#fff0ee;color:#aa3e34;font-weight:750;text-align:center}
+@media(max-width:700px){
+  .customer-live-pill{order:4;margin-left:0}
+  .customer-display-header{flex-wrap:wrap;height:auto;min-height:84px;padding-top:10px;padding-bottom:10px}
+}
