@@ -340,3 +340,6 @@
   .customer-live-pill{order:4;margin-left:0}
   .customer-display-header{flex-wrap:wrap;height:auto;min-height:84px;padding-top:10px;padding-bottom:10px}
 }
+
+.customer-cashier-live{display:inline-flex;align-items:center;padding:7px 10px;border-radius:999px;background:#e6faef;color:#08734f;font-size:10px;font-weight:950;letter-spacing:.06em}
+@media(max-width:720px){.customer-cashier-live{font-size:9px;padding:6px 8px}}
