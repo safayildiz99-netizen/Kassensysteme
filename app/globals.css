@@ -527,3 +527,31 @@
 .true-roomscan-cancel{width:100%;margin-top:8px}
 .true-roomscan-loading{padding:28px;text-align:center;background:#f5f8fa;border-radius:14px;color:#6b8190;font-weight:800}
 @media(max-width:850px){.restaurant-start-options.three{grid-template-columns:1fr}.true-roomscan-pair{grid-template-columns:1fr}.true-roomscan-steps{grid-template-columns:1fr}.true-roomscan-code{text-align:center}.roomscan-pair-qr canvas{width:190px!important;height:190px!important}}
+
+
+/* ===== KUNDEN-QR-CODE FÜR DIGITALE BONS ===== */
+.customer-qr-history-button{background:#e8f7f1!important;border-color:#b9e2d2!important;color:#12654d!important;font-weight:900!important}
+.customer-receipt-qr-backdrop{z-index:190}
+.customer-receipt-qr-modal{width:min(480px,94vw);max-height:92vh;overflow:auto;background:#fff;border-radius:22px;padding:25px;position:relative;text-align:center;box-shadow:0 28px 80px rgba(13,31,46,.3)}
+.customer-receipt-qr-modal h2{font-size:28px;margin:6px 0}.customer-receipt-qr-modal>p{color:#718391;line-height:1.5;margin:6px auto 16px;max-width:390px}
+.customer-qr-main{display:grid;place-items:center;margin:14px auto;padding:14px;background:#f7faf9;border:1px solid #dfe9e5;border-radius:18px;width:max-content;max-width:100%}
+.customer-receipt-qr-code{display:grid;place-items:center;background:#fff;padding:8px;border-radius:12px}.customer-receipt-qr-code canvas{display:block;width:250px!important;height:250px!important;max-width:70vw}
+.customer-qr-bon-info{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:11px 0;padding:10px;border-radius:12px;background:#f5f8fa;color:#667b8b}.customer-qr-bon-info strong{font-size:20px;color:#173c50}.customer-qr-bon-info small{font-weight:850}
+.customer-qr-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.customer-qr-actions button,.customer-qr-actions a{border:1px solid #d5e0e6;border-radius:10px;padding:11px;background:#fff;color:#28485c;text-decoration:none;font-weight:900;cursor:pointer}.customer-qr-actions a{background:#17775b;border-color:#17775b;color:#fff}
+.customer-qr-security{display:block;color:#8a99a3;margin-top:12px;line-height:1.4}.customer-qr-loading,.customer-qr-error{padding:30px 12px;border-radius:13px;margin:15px 0}.customer-qr-loading{background:#f4f8fa;color:#657c8d}.customer-qr-error{background:#fff0f0;color:#a33b3b;font-weight:800}
+@media(max-width:520px){.customer-qr-actions{grid-template-columns:1fr}.customer-receipt-qr-code canvas{width:220px!important;height:220px!important}}
+
+
+/* ===== ÖFFENTLICHER DIGITALER KUNDENBON ===== */
+.public-receipt-page{min-height:100vh;background:#eef3f5;padding:30px 14px 50px;color:#182f3f;display:flex;flex-direction:column;align-items:center;font-family:Arial,Helvetica,sans-serif}
+.public-receipt-paper{width:min(430px,100%);background:#fff;border-radius:4px;padding:26px 24px;box-shadow:0 16px 45px rgba(21,46,61,.15);position:relative}
+.public-receipt-paper:before,.public-receipt-paper:after{content:"";position:absolute;left:0;right:0;height:8px;background:linear-gradient(135deg,transparent 5px,#fff 5px) 0 0/10px 10px repeat-x}
+.public-receipt-paper:before{top:-7px;transform:rotate(180deg)}.public-receipt-paper:after{bottom:-7px}
+.public-receipt-paper header{text-align:center}.public-receipt-brand{width:44px;height:44px;border-radius:12px;background:#173e55;color:#fff;display:grid;place-items:center;margin:0 auto 9px;font-size:23px}.public-receipt-paper h1{font-size:23px;margin:0;color:#142e40}.public-receipt-paper header p{font-size:10px;font-weight:900;letter-spacing:.13em;color:#7a8a95;margin:5px 0 14px}
+.public-receipt-meta{display:flex;justify-content:space-between;gap:12px;font-size:10px;color:#697c89}.public-receipt-rule{border-top:1px dashed #9caab2;margin:13px 0}
+.public-receipt-items{display:grid;gap:10px}.public-receipt-item{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.public-receipt-item>div{min-width:0}.public-receipt-item strong{display:block;font-size:12px;line-height:1.35}.public-receipt-item small{display:block;color:#748691;font-size:9px;margin-top:2px}.public-receipt-item>b{font-size:12px;white-space:nowrap}
+.public-receipt-totals{display:grid;gap:6px}.public-receipt-totals>div{display:flex;justify-content:space-between;gap:15px;font-size:11px}.public-receipt-totals .main{font-size:18px;font-weight:900;margin-bottom:4px}.public-receipt-totals .change strong{font-size:14px}.public-receipt-note{font-size:10px;color:#5f7381;line-height:1.45}
+.public-receipt-paper footer{text-align:center;display:grid;gap:5px;padding:6px 0 3px}.public-receipt-paper footer strong{font-size:12px}.public-receipt-paper footer small{font-size:9px;color:#7c8d98}
+.public-receipt-print{width:min(430px,100%);margin-top:24px;border:0;border-radius:12px;background:#173f55;color:#fff;padding:13px 15px;font-weight:900;cursor:pointer}.public-receipt-privacy{font-size:10px;color:#7f909c;margin-top:10px}
+.public-receipt-loading,.public-receipt-error{width:min(430px,100%);background:#fff;border-radius:18px;padding:35px;text-align:center;box-shadow:0 14px 40px rgba(21,46,61,.12)}.public-receipt-loading span,.public-receipt-error>span{width:55px;height:55px;border-radius:50%;display:grid;place-items:center;background:#edf3f6;margin:0 auto 13px;font-size:25px}.public-receipt-loading strong{display:block;color:#526b7a}.public-receipt-error h1{font-size:24px;margin:8px 0}.public-receipt-error p{color:#748691}
+@media print{.public-receipt-page{background:#fff;padding:0}.public-receipt-paper{box-shadow:none;width:80mm;padding:7mm}.public-receipt-print,.public-receipt-privacy{display:none}}

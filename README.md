@@ -277,3 +277,23 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 ### Native RoomScan
 `ios/RoomScanCompanion` enthält SwiftUI + RoomPlan Quellcode, URL-Scheme und XcodeGen-Projektdefinition.
 Für einen echten Scan muss der Companion einmal über Xcode/TestFlight auf einem unterstützten LiDAR-Gerät installiert werden.
+
+
+## Update – Kunden-QR-Code pro Kassenbon
+- In „Alle Käufe und Bons“ hat jeder Bon jetzt den neuen Button „▦ Kunden-QR-Code“.
+- Beim Klick wird ein sicherer, zufälliger öffentlicher Bon-Link erzeugt.
+- Der Kunde scannt den QR-Code mit seiner normalen Handykamera.
+- Der Kunde benötigt kein Kassenspiel-Konto und keinen Login.
+- Die öffentliche Seite zeigt ausschließlich den einen freigegebenen Bon:
+  - Ladenname
+  - Bonnummer und Datum
+  - Artikel, Menge, Einzelpreis und Zeilensumme
+  - Gesamtbetrag und enthaltene MwSt.
+  - Zahlungsart
+  - bei Barzahlung: gegebenes Geld und Rückgeld
+  - Rückgabe-/Originalbon-Informationen
+- Auf der Kundenseite kann der Bon gedruckt bzw. als PDF gespeichert werden.
+- Die öffentlichen Bon-Daten liegen getrennt in `ks_v16_receipt_shares`.
+- Zugriff erfolgt nur über einen zufälligen 256-Bit-Token; andere Bons sind darüber nicht auflistbar.
+- Produktbilder/Base64 werden nicht in den Kundenbon übertragen, damit die QR-Funktion klein und schnell bleibt.
+- Der bestehende Produkt-Barcode-Scanner wurde nicht verändert.

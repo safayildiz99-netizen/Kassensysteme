@@ -68,6 +68,16 @@ const companyAdminSync=async(action:string,data:Record<string,unknown>={})=>{
   if(!response.ok||result?.ok===false)throw new Error(result?.error||"Firmenverwaltung fehlgeschlagen");
   return result;
 };
+const PUBLIC_RECEIPT_SYNC_URL="https://uadlijkvzghxkwqgovmd.supabase.co/functions/v1/kassenspiel-public-receipt";
+const publicReceiptSync=async(action:string,data:Record<string,unknown>={})=>{
+  const token=typeof window!=="undefined"?localStorage.getItem(AUTH_SESSION_KEY)||"":"";
+  const authorization=action==="get"?ACCOUNT_SYNC_KEY:(token||ACCOUNT_SYNC_KEY);
+  const response=await fetch(PUBLIC_RECEIPT_SYNC_URL,{method:"POST",headers:{"content-type":"application/json","apikey":ACCOUNT_SYNC_KEY,"authorization":`Bearer ${authorization}`},body:JSON.stringify({action,...data}),cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result?.ok===false)throw new Error(result?.error||"Digitaler Kundenbon nicht erreichbar");
+  return result;
+};
+
 const DISPLAY_SYNC_URL="https://uadlijkvzghxkwqgovmd.supabase.co/functions/v1/kassenspiel-display-sync";
 const displaySync=async(action:string,data:Record<string,unknown>={})=>{
   const token=typeof window!=="undefined"?localStorage.getItem(AUTH_SESSION_KEY)||"":"";
@@ -207,6 +217,12 @@ function RoomScanPairQr({value}:{value:string}){
   return <div className="roomscan-pair-qr"><canvas ref={canvasRef}/></div>;
 }
 
+function CustomerReceiptQr({value}:{value:string}){
+  const canvasRef=useRef<HTMLCanvasElement|null>(null);
+  useEffect(()=>{const canvas=canvasRef.current;if(!canvas||!value)return;try{bwipjs.toCanvas(canvas,{bcid:"qrcode",text:value,scale:6,paddingwidth:2,paddingheight:2})}catch{}},[value]);
+  return <div className="customer-receipt-qr-code"><canvas ref={canvasRef}/></div>;
+}
+
 function ReceiptPaper({receipt,settings,rule=DEFAULT_STORE_RULE,className=""}:{receipt:Receipt;settings:Settings;rule?:StoreRule;className?:string}){
   return <article className={`receipt-paper ${className}`}>
     <header>{settings.logo?<img src={settings.logo} alt="Ladenlogo"/>:<h2>{settings.storeName||"MEIN LADEN"}</h2>}<p>{receipt.kind==="return"?"RÜCKGABEBON":"KASSENBON"}</p></header>
@@ -238,6 +254,7 @@ export default function Home(){
   const [adPreferences,setAdPreferences]=useState<AdPreferences>({autoProducts:true,media:[],updatedAt:0}),[adMediaLoading,setAdMediaLoading]=useState(false),[adMediaError,setAdMediaError]=useState("");
   const [showAdManager,setShowAdManager]=useState(false),[adUrlDraft,setAdUrlDraft]=useState(""),[adUrlName,setAdUrlName]=useState(""),[adTargetStore,setAdTargetStore]=useState("Alle");
   const [receiptHistory,setReceiptHistory]=useState<Receipt[]>([]),[showHistory,setShowHistory]=useState(false),[editingReceipt,setEditingReceipt]=useState<Receipt|null>(null);
+  const [customerReceiptQr,setCustomerReceiptQr]=useState<{receipt:Receipt;url:string;token:string}|null>(null),[customerReceiptQrLoading,setCustomerReceiptQrLoading]=useState(false),[customerReceiptQrError,setCustomerReceiptQrError]=useState("");
   const [showStoreRules,setShowStoreRules]=useState(false),[storeRuleCompanyId,setStoreRuleCompanyId]=useState(""),[storeRuleDraft,setStoreRuleDraft]=useState<Record<string,StoreRule>>({}),[storeRuleNotice,setStoreRuleNotice]=useState("");
   const [showReceiptScanner,setShowReceiptScanner]=useState(false),[receiptScannerError,setReceiptScannerError]=useState(""),[receiptManualCode,setReceiptManualCode]=useState("");
   const [showPrintManager,setShowPrintManager]=useState(false),[printSelection,setPrintSelection]=useState<string[]>([]);
@@ -527,6 +544,23 @@ export default function Home(){
     {storeRuleNotice&&<p className="store-rule-notice">{storeRuleNotice}</p>}
     <button className="save-form" disabled={!companyForRuleEditor} onClick={()=>void saveStoreRules()}>Laden-Regeln speichern</button>
   </section></div>:null;
+  const customerReceiptSharePayload=(record:Receipt)=>({
+    id:record.id,number:record.number,barcode:record.barcode,kind:record.kind,storeType:record.storeType,date:record.date,createdAt:record.createdAt,
+    items:record.items.map(item=>({id:item.id,name:item.name,price:item.price,quantity:item.quantity,unit:item.unit,category:item.category,barcode:item.barcode})),
+    total:record.total,tax:record.tax,payment:record.payment,given:record.given,change:record.change,note:record.note,originalNumber:record.originalNumber
+  });
+  const openCustomerReceiptQr=async(record:Receipt)=>{
+    try{
+      setCustomerReceiptQrLoading(true);setCustomerReceiptQrError("");
+      const result=await publicReceiptSync("create_share",{receipt:customerReceiptSharePayload(record),storeName:settings.storeName||record.storeType||"Kassenspiel"});
+      const token=String(result.token||"");
+      if(!token)throw new Error("Kunden-QR konnte nicht erstellt werden.");
+      const url=`${window.location.origin}/bon/${encodeURIComponent(token)}`;
+      setCustomerReceiptQr({receipt:record,url,token});
+    }catch(error){setCustomerReceiptQrError(error instanceof Error?error.message:"Kunden-QR konnte nicht erstellt werden")}finally{setCustomerReceiptQrLoading(false)}
+  };
+  const closeCustomerReceiptQr=()=>{setCustomerReceiptQr(null);setCustomerReceiptQrError("")};
+
   const persistReceipt=(record:Receipt)=>{setReceiptHistory(current=>[record,...current.filter(r=>r.id!==record.id)].sort((a,b)=>b.createdAt-a.createdAt))};
   const beep=()=>{try{const AudioContextClass=window.AudioContext||(window as typeof window&{webkitAudioContext:typeof AudioContext}).webkitAudioContext;const context=new AudioContextClass(),oscillator=context.createOscillator(),gain=context.createGain();oscillator.type="sine";oscillator.frequency.value=1050;gain.gain.setValueAtTime(.16,context.currentTime);gain.gain.exponentialRampToValueAtTime(.001,context.currentTime+.12);oscillator.connect(gain);gain.connect(context.destination);oscillator.start();oscillator.stop(context.currentTime+.12)}catch{}};
   const addProduct=(product:Product)=>{setCart(c=>{const found=c.find(i=>i.id===product.id);return found?c.map(i=>i.id===product.id?{...i,quantity:i.quantity+1}:i):[...c,{...product,quantity:1}]});setNotice(`${product.name} hinzugefügt`)};
@@ -1527,7 +1561,20 @@ export default function Home(){
 </div>
 <button className="save-form" onClick={saveSettings}>Laden & Logo speichern</button></section></div>}
 
-    {showHistory&&<div className="modal-backdrop history-backdrop"><section className="history-modal"><div className="history-head"><div><span className="modal-kicker">KAUFARCHIV</span><h2>Alle Käufe und Bons</h2><p>Mit Datum und Uhrzeit gespeichert. Jeder Bon kann erneut geöffnet, geändert oder gedruckt werden.</p></div><div className="history-head-actions"><button onClick={openReceiptScanner}>▦ Bon scannen</button><button onClick={()=>openPrintManager()}>▤ Bons zum Drucken auswählen</button><button onClick={()=>setShowHistory(false)}>×</button></div></div><div className="history-list">{receiptHistory.length===0?<div className="history-empty">Noch keine Käufe gespeichert.</div>:receiptHistory.map(record=><article key={record.id} className={record.kind==="return"?"return-record":""}><div className="history-type"><span>{record.kind==="return"?"↩":"✓"}</span><div><strong>{record.kind==="return"?"Rückgabe":"Verkauf"} · Bon {record.number}</strong><small>{record.date} · {record.storeType}</small></div></div><div className="history-total">{money(record.total)}</div><div className="history-actions"><button onClick={()=>{setReceipt(record);setShowHistory(false)}}>Bon ansehen</button><button onClick={()=>openPrintManager(record.id)}>Drucken</button><button onClick={()=>setEditingReceipt(structuredClone(record))}>Verändern</button>{record.kind==="sale"&&<button className="return-button" onClick={()=>{createReturn(record);setShowHistory(false)}}>Rückgabe</button>}</div></article>)}</div></section></div>}
+    {showHistory&&<div className="modal-backdrop history-backdrop"><section className="history-modal"><div className="history-head"><div><span className="modal-kicker">KAUFARCHIV</span><h2>Alle Käufe und Bons</h2><p>Mit Datum und Uhrzeit gespeichert. Jeder Bon kann erneut geöffnet, geändert oder gedruckt werden.</p></div><div className="history-head-actions"><button onClick={openReceiptScanner}>▦ Bon scannen</button><button onClick={()=>openPrintManager()}>▤ Bons zum Drucken auswählen</button><button onClick={()=>setShowHistory(false)}>×</button></div></div><div className="history-list">{receiptHistory.length===0?<div className="history-empty">Noch keine Käufe gespeichert.</div>:receiptHistory.map(record=><article key={record.id} className={record.kind==="return"?"return-record":""}><div className="history-type"><span>{record.kind==="return"?"↩":"✓"}</span><div><strong>{record.kind==="return"?"Rückgabe":"Verkauf"} · Bon {record.number}</strong><small>{record.date} · {record.storeType}</small></div></div><div className="history-total">{money(record.total)}</div><div className="history-actions"><button onClick={()=>{setReceipt(record);setShowHistory(false)}}>Bon ansehen</button><button className="customer-qr-history-button" disabled={customerReceiptQrLoading} onClick={()=>void openCustomerReceiptQr(record)}>▦ Kunden-QR-Code</button><button onClick={()=>openPrintManager(record.id)}>Drucken</button><button onClick={()=>setEditingReceipt(structuredClone(record))}>Verändern</button>{record.kind==="sale"&&<button className="return-button" onClick={()=>{createReturn(record);setShowHistory(false)}}>Rückgabe</button>}</div></article>)}</div></section></div>}
+
+    {(customerReceiptQr||customerReceiptQrLoading||customerReceiptQrError)&&<div className="modal-backdrop customer-receipt-qr-backdrop"><section className="customer-receipt-qr-modal">
+      <button className="modal-close" onClick={closeCustomerReceiptQr}>×</button>
+      <span className="modal-kicker">DIGITALER KUNDENBON</span>
+      <h2>{customerReceiptQr?`Bon ${customerReceiptQr.receipt.number}`:"Kunden-QR-Code"}</h2>
+      {customerReceiptQrLoading?<div className="customer-qr-loading">QR-Code wird erstellt …</div>:customerReceiptQrError?<div className="customer-qr-error">{customerReceiptQrError}</div>:customerReceiptQr&&<>
+        <p>Der Kunde scannt diesen QR-Code mit seiner Handykamera und sieht genau diesen Kassenbon – ohne Anmeldung.</p>
+        <div className="customer-qr-main"><CustomerReceiptQr value={customerReceiptQr.url}/></div>
+        <div className="customer-qr-bon-info"><span>{customerReceiptQr.receipt.date}</span><strong>{money(customerReceiptQr.receipt.total)}</strong><small>{customerReceiptQr.receipt.payment}</small></div>
+        <div className="customer-qr-actions"><button type="button" onClick={()=>void navigator.clipboard?.writeText(customerReceiptQr.url)}>Link kopieren</button><a href={customerReceiptQr.url} target="_blank" rel="noreferrer">Digitalen Bon öffnen</a></div>
+        <small className="customer-qr-security">Der Link ist zufällig und öffnet ausschließlich diesen einen Bon.</small>
+      </>}
+    </section></div>}
 
     {showPrintManager&&<div className="modal-backdrop print-manager-backdrop"><section className="print-manager-modal"><button className="modal-close" onClick={()=>setShowPrintManager(false)}>×</button><span className="modal-kicker">A4 DRUCKAUSWAHL</span><h2>Welche Bons möchtest du drucken?</h2><p>Wähle einen Bon oder zwei unterschiedliche Bons. Es wird nichts doppelt gedruckt.</p><div className="print-choice-count"><strong>{printSelection.length}</strong><span>von maximal 2 Bons ausgewählt</span></div><div className="print-choice-list">{receiptHistory.length===0?<p>Noch keine Bons vorhanden.</p>:receiptHistory.map(record=><label key={record.id} className={printSelection.includes(record.id)?"selected":""}><input type="checkbox" checked={printSelection.includes(record.id)} onChange={()=>togglePrintReceipt(record.id)}/><span>{record.kind==="return"?"↩":"▤"}</span><div><strong>Bon {record.number}</strong><small>{record.date} · {record.kind==="return"?"Rückgabe":"Verkauf"}</small></div><b>{money(record.total)}</b></label>)}</div><div className="print-manager-actions"><button className="secondary" onClick={()=>setShowPrintManager(false)}>Abbrechen</button><button className="primary" disabled={!printReceipts.length} onClick={()=>window.print()}>{printReceipts.length===1?"1 Bon drucken":"2 verschiedene Bons auf A4 drucken"}</button></div></section></div>}
 
