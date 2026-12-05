@@ -334,11 +334,16 @@ export default function Home(){
     return()=>{cancelled=true;window.clearInterval(timer);customerPollBusyRef.current=false};
   },[showCustomerMode]);
   const customerViewData:CustomerDisplayPayload=remoteCustomerData||{status:"idle",storeName:"Kassenspiel",storeType:"Live-Kundenansicht",logo:"",items:[],total:0,payment:null,updatedAt:0};
-  const customerAdStore=customerViewData.storeType||"";
-  const customerAdProducts=allProducts.filter(product=>{
-    if(customerAdStore&&customerAdStore!=="Alle"&&product.storeType!==customerAdStore)return false;
-    return product.price>=0;
-  });
+  const customerAdStore=String(customerViewData.storeType||"").trim();
+  const customerAdIsBuiltIn=storeOptions.some(option=>option.type===customerAdStore)||customerAdStore==="Alle";
+  const customerAdProducts=customerAdStore
+    ?(customerAdIsBuiltIn
+      ?allProducts.filter(product=>customerAdStore==="Alle"||product.storeType===customerAdStore)
+      :customProducts
+        .filter(product=>product.storeType===customerAdStore)
+        .map(product=>({...product,price:priceOverrides[String(product.id)]??product.price,stock:stocks[String(product.id)]??product.stock??25})))
+      .filter(product=>product.price>=0)
+    :[];
   const customerAdProductSlides:CustomerAdSlide[]=adPreferences.autoProducts?[...customerAdProducts]
     .sort((a,b)=>Number(!!b.image)-Number(!!a.image))
     .slice(0,10)
@@ -366,7 +371,7 @@ export default function Home(){
     const timer=window.setInterval(()=>setCustomerAdIndex(index=>(index+1)%customerAdSlides.length),8000);
     return()=>window.clearInterval(timer);
   },[showCustomerMode,customerAdSlides.length]);
-  useEffect(()=>{setCustomerAdIndex(0)},[customerAdStore,adPreferences.updatedAt]);
+  useEffect(()=>{setCustomerAdIndex(0)},[customerAdStore,adPreferences.updatedAt,currentAuthUser?.id]);
 
   useEffect(()=>{if(cart.length&&customerFinalReceipt)setCustomerFinalReceipt(null)},[cart.length,customerFinalReceipt]);
   const printReceipts=printSelection.map(id=>receiptHistory.find(record=>record.id===id)).filter((record):record is Receipt=>!!record);
@@ -901,7 +906,7 @@ export default function Home(){
         </div>:<div className="customer-ad-empty">
           <div className="customer-ad-empty-mark">★</div>
           <h2>{settings.storeName||"Kassenspiel"}</h2>
-          <p>Hier können Produktwerbung und Videos automatisch angezeigt werden.</p>
+          <p>{customerAdStore?"Hier erscheinen nur Werbung und Produkte dieses Ladens.":"Warte auf den geöffneten Laden der Kasse."}</p>
         </div>}
         {customerAdSlides.length>1&&<div className="customer-ad-dots">{customerAdSlides.slice(0,12).map((slide,index)=><i key={slide.id} className={index===customerAdIndex%customerAdSlides.length?"active":""}/>)}</div>}
       </aside>

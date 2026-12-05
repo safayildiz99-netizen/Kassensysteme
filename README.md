@@ -202,3 +202,11 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Werbemedien können einzeln wieder gelöscht werden.
 - Kundenanzeige bleibt 50/50: links Einkauf/Zahlung, rechts persönliche Werbung.
 - Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Werbeprodukt-Zuordnung – Store Scope Fix
+- Automatische Produktwerbung wird strikt auf den aktuell geöffneten Laden begrenzt.
+- Bei eigenen Läden werden ausschließlich eigene Produkte dieses Ladens beworben.
+- Solange noch kein Laden aus der Live-Kasse übertragen wurde, erscheint keine fremde Standardproduktwerbung.
+- Persönliche Bilder/Videos pro Konto bleiben unverändert.
+- Produkt-Barcode-Scanner unverändert.
