@@ -242,3 +242,17 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Bei Barzahlung werden Gegeben/Rückgeld berechnet.
 - Bezahlte Restaurant-Tische erzeugen einen normalen Kassenbon und fließen in Umsatz/Vorgänge ein.
 - Der bestehende Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Update – eigener Werbe-Manager
+- Neuer direkter Menüpunkt „📺 Werbung“ in normaler Kasse, Event und Restaurant.
+- „🎬 Werbung verwalten“ auch direkt in der Ladenauswahl.
+- Bilder und Videos können als Dateien hochgeladen werden.
+- Zusätzlich können YouTube-Links sowie direkte MP4/WebM/MOV-Links gespeichert werden.
+- Jede Werbung kann „Alle meine Läden“ oder genau einem bestimmten Laden zugeordnet werden.
+- Reihenfolge der Werbemedien kann mit ↑ / ↓ geändert werden.
+- Werbemedien können einzeln gelöscht werden.
+- Automatische Produktwerbung kann separat ein-/ausgeschaltet werden.
+- Maximal 30 persönliche Werbemedien pro Konto.
+- Die Werbung bleibt pro Konto getrennt.
+- Der normale Produkt-Barcode-Scanner wurde nicht verändert.

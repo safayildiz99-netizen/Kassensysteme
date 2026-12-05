@@ -476,3 +476,23 @@
 .restaurant-product-modal .restaurant-product-fields{display:grid;grid-template-columns:1fr 1fr .6fr;gap:8px}.restaurant-product-modal label{display:flex;flex-direction:column;gap:5px;margin-top:8px}.restaurant-product-modal input,.restaurant-product-modal select{border:1px solid #d5dfe6;border-radius:8px;padding:9px}
 @media(max-width:980px){.restaurant-workspace{grid-template-columns:1fr}.restaurant-order-panel{min-height:500px}.restaurant-start-options{grid-template-columns:1fr}.restaurant-room-size{display:none}.restaurant-menu-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:640px){.restaurant-workspace{padding:6px}.restaurant-map-scroll{padding:8px}.restaurant-canvas{min-width:560px}.restaurant-scan-capture{grid-template-columns:1fr 1fr}.restaurant-product-modal .restaurant-product-fields{grid-template-columns:1fr}.restaurant-editor-footer{align-items:stretch;flex-direction:column}}
+
+
+/* ===== EIGENER WERBE-MANAGER ===== */
+.ad-manager-backdrop{z-index:140}
+.ad-manager-modal{width:min(980px,95vw);max-height:92vh;overflow:auto;background:#fff;border-radius:22px;padding:24px;position:relative;box-shadow:0 28px 80px rgba(13,31,46,.28)}
+.ad-manager-modal>h2{font-size:30px;margin:6px 0}.ad-manager-modal>p{color:#718395;max-width:760px;margin:0 0 16px}
+.ad-manager-top{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end;margin:14px 0}
+.ad-manager-store{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:850;color:#52697d}.ad-manager-store select,.ad-manager-info select{border:1px solid #d6e0e7;border-radius:10px;background:#fff;padding:9px 10px;font:inherit;color:#223a4e}
+.ad-manager-auto{min-height:44px}
+.ad-manager-add-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+.ad-url-card{border:1px solid #dce5eb;border-radius:14px;padding:14px;background:#f9fbfc;display:flex;flex-direction:column;gap:7px}.ad-url-card>strong{font-size:14px}.ad-url-card>small{color:#81909d}.ad-url-card input{border:1px solid #d6e0e7;border-radius:9px;padding:9px 10px;font:inherit}.ad-url-card button{border:0;border-radius:10px;padding:10px 12px;background:#0d795b;color:#fff;font-weight:900;cursor:pointer}.ad-url-card button:disabled{opacity:.45;cursor:not-allowed}
+.ad-manager-count{display:flex;align-items:baseline;gap:4px;margin:10px 0;color:#7a8b99}.ad-manager-count strong{font-size:22px;color:#213b50}
+.ad-manager-list{display:grid;gap:9px}.ad-manager-list article{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid #dce5eb;border-radius:13px;padding:10px;background:#fff}
+.ad-manager-preview{width:110px;height:76px;border-radius:9px;overflow:hidden;background:#101b24;display:grid;place-items:center}.ad-manager-preview img,.ad-manager-preview video{width:100%;height:100%;object-fit:cover}
+.ad-youtube-preview{color:#fff;font-size:27px;text-align:center}.ad-youtube-preview small{display:block;font-size:9px;margin-top:3px;letter-spacing:.08em}
+.ad-manager-info{min-width:0}.ad-manager-info>strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ad-manager-info>small{display:block;color:#80909d;font-size:11px;margin:3px 0 7px}.ad-manager-info label{display:flex;align-items:center;gap:7px;color:#667b8c;font-size:11px;font-weight:800}.ad-manager-info select{padding:6px 8px;max-width:210px}
+.ad-manager-actions{display:flex;gap:5px}.ad-manager-actions button{border:1px solid #d8e2e8;background:#fff;border-radius:8px;padding:8px 10px;font-weight:900;cursor:pointer}.ad-manager-actions button:disabled{opacity:.35;cursor:not-allowed}.ad-manager-actions .danger{color:#b43e3e;border-color:#efcccc}
+.store-ad-manager-button{width:100%;margin-top:8px;border:1px solid #d7e3ea;background:#f5f9fb;border-radius:12px;padding:11px;font-weight:900;color:#29475d;cursor:pointer}
+.open-ad-manager-inline{margin-top:9px;border:0;border-radius:9px;padding:8px 10px;background:#173f58;color:#fff;font-weight:850;cursor:pointer}
+@media(max-width:760px){.ad-manager-top,.ad-manager-add-grid{grid-template-columns:1fr}.ad-manager-list article{grid-template-columns:86px minmax(0,1fr);}.ad-manager-preview{width:86px;height:68px}.ad-manager-actions{grid-column:1/-1;justify-content:flex-end}}
