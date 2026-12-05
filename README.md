@@ -256,3 +256,24 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Maximal 30 persönliche Werbemedien pro Konto.
 - Die Werbung bleibt pro Konto getrennt.
 - Der normale Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Update – Echter Apple RoomPlan / LiDAR Raumscan
+- Restaurant bietet jetzt „Echter Raumscan · LiDAR“ als primären Scanmodus.
+- Die Web-Kasse erzeugt ein einmaliges, 15 Minuten gültiges Pairing.
+- Der QR öffnet eine eigene HTTPS-Pairing-Seite und danach die native KassenSpiel RoomScan-App.
+- Der native Companion liegt unter `ios/RoomScanCompanion/`.
+- RoomScan verwendet Apples `RoomCaptureView` / RoomPlan auf kompatiblen LiDAR-iPhones und -iPads.
+- Übertragen werden gemessene Wände, Türen, Fenster, Öffnungen und erkannte Raumobjekte.
+- Erkannte Tische werden mit echten relativen Positionen, Abmessungen, Rotation und RoomPlan-Confidence auf den Restaurantplan gesetzt.
+- Eine erkannte Kitchen-Section bzw. Küchen-Geräte erzeugen automatisch den Küchenbereich.
+- Eine geeignete Storage-Erkennung kann als Theke vorgeschlagen werden.
+- Die größte erkannte Tür/Öffnung wird als Eingang vorgeschlagen.
+- Der fertige Scan wird automatisch über Supabase in den Restaurant-Raumplan übernommen.
+- Danach bleibt alles im Kassenspiel manuell verschiebbar/korrigierbar.
+- Der alte Browser-Scan bleibt nur noch als Fallback ohne LiDAR.
+- Der bestehende Produkt-Barcode-Scanner wurde nicht verändert.
+
+### Native RoomScan
+`ios/RoomScanCompanion` enthält SwiftUI + RoomPlan Quellcode, URL-Scheme und XcodeGen-Projektdefinition.
+Für einen echten Scan muss der Companion einmal über Xcode/TestFlight auf einem unterstützten LiDAR-Gerät installiert werden.

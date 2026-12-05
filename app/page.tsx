@@ -25,11 +25,14 @@ type AuthUser={id:string;companyId:string|null;username:string;password:string;d
 type EventScanRecord={id:string;code:string;format:string;kind:string;time:string;passenger?:string;from?:string;to?:string;flight?:string;seat?:string;personName?:string;status?:"saved"|"redeemed";savedAt?:string;redeemedAt?:string;lastRedeemedAt?:string;redeemCount?:number};
 type RestaurantElementType="table"|"kitchen"|"counter"|"entrance";
 type RestaurantServiceMode="all"|"drinks"|"food";
-type RestaurantElement={id:string;type:RestaurantElementType;x:number;y:number;w:number;h:number;label:string;number?:string;serviceMode?:RestaurantServiceMode;shape?:"round"|"rect"};
-type RestaurantLayout={width:number;height:number;mode:"manual"|"scan";elements:RestaurantElement[];updatedAt?:number};
+type RestaurantSurfaceKind="wall"|"door"|"window"|"opening";
+type RestaurantSurface={id:string;kind:RestaurantSurfaceKind;x:number;y:number;length:number;rotation:number;confidence?:string};
+type RestaurantElement={id:string;type:RestaurantElementType;x:number;y:number;w:number;h:number;label:string;number?:string;serviceMode?:RestaurantServiceMode;shape?:"round"|"rect";rotation?:number;confidence?:string;sourceCategory?:string};
+type RestaurantLayout={width:number;height:number;mode:"manual"|"scan"|"roomplan";elements:RestaurantElement[];surfaces?:RestaurantSurface[];roomMeters?:{width:number;depth:number};scanSource?:string;updatedAt?:number};
 type RestaurantOrderItem={id:number;name:string;price:number;quantity:number;unit:string;icon:string;image?:string};
 type RestaurantOrder={id:string;tableId:string;tableLabel:string;items:RestaurantOrderItem[];total:number;status:"new"|"viewed"|"preparing"|"done";payment?:string|null;given?:number;change?:number;note?:string;createdBy?:string;createdByName?:string;createdAt:number;updatedAt:number;unread:boolean};
 type RestaurantScanPoint={id:string;type:RestaurantElementType;angle:number;label:string};
+type TrueRoomScanSession={id:string;pairCode:string;secret:string;deepLink:string;nativeLink?:string;expiresAt:number;status:string;companyName?:string;storeName?:string};
 
 type AccountState={customProducts:Product[];priceOverrides:Record<string,number>;coupons:Coupon[];settings:Settings;sales:number;transactions:number;stocks:Record<string,number>;customStores:CustomStore[];receiptHistory:Receipt[];eventScanHistory:EventScanRecord[]};
 type CustomerDisplayItem={id:string;name:string;quantity:number;unit:string;unitPrice:number;total:number};
@@ -82,6 +85,16 @@ const restaurantSync=async(action:string,data:Record<string,unknown>={})=>{
   const response=await fetch(RESTAURANT_SYNC_URL,{method:"POST",headers:{"content-type":"application/json","apikey":ACCOUNT_SYNC_KEY,"authorization":`Bearer ${token}`},body:JSON.stringify({action,...data}),cache:"no-store"});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result?.ok===false)throw new Error(result?.error||"Restaurant-Synchronisierung fehlgeschlagen");
+  return result;
+};
+
+const ROOMSCAN_SYNC_URL="https://uadlijkvzghxkwqgovmd.supabase.co/functions/v1/kassenspiel-roomscan";
+const roomScanSync=async(action:string,data:Record<string,unknown>={})=>{
+  const token=typeof window!=="undefined"?localStorage.getItem(AUTH_SESSION_KEY)||"":"";
+  if(!token)throw new Error("Bitte neu anmelden.");
+  const response=await fetch(ROOMSCAN_SYNC_URL,{method:"POST",headers:{"content-type":"application/json","apikey":ACCOUNT_SYNC_KEY,"authorization":`Bearer ${token}`},body:JSON.stringify({action,...data}),cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result?.ok===false)throw new Error(result?.error||"Echter Raumscan nicht erreichbar");
   return result;
 };
 
@@ -188,6 +201,12 @@ function ProductBarcodePreview({value}:{value:string}){
   return <div className="product-barcode-preview"><canvas ref={canvasRef}/><small>Automatisch erzeugter Produktbarcode</small></div>;
 }
 
+function RoomScanPairQr({value}:{value:string}){
+  const canvasRef=useRef<HTMLCanvasElement|null>(null);
+  useEffect(()=>{const canvas=canvasRef.current;if(!canvas||!value)return;try{bwipjs.toCanvas(canvas,{bcid:"qrcode",text:value,scale:5,paddingwidth:2,paddingheight:2})}catch{}},[value]);
+  return <div className="roomscan-pair-qr"><canvas ref={canvasRef}/></div>;
+}
+
 function ReceiptPaper({receipt,settings,rule=DEFAULT_STORE_RULE,className=""}:{receipt:Receipt;settings:Settings;rule?:StoreRule;className?:string}){
   return <article className={`receipt-paper ${className}`}>
     <header>{settings.logo?<img src={settings.logo} alt="Ladenlogo"/>:<h2>{settings.storeName||"MEIN LADEN"}</h2>}<p>{receipt.kind==="return"?"RÜCKGABEBON":"KASSENBON"}</p></header>
@@ -241,11 +260,13 @@ export default function Home(){
   const [restaurantPayMode,setRestaurantPayMode]=useState<null|"Bar"|"Karte">(null),[restaurantCash,setRestaurantCash]=useState("");
   const [showRestaurantProduct,setShowRestaurantProduct]=useState(false),[restaurantProductDraft,setRestaurantProductDraft]=useState({name:"",price:"",category:"Speisen",icon:"🍽️"});
   const [restaurantScanActive,setRestaurantScanActive]=useState(false),[restaurantScanPoints,setRestaurantScanPoints]=useState<RestaurantScanPoint[]>([]),[restaurantScanAngle,setRestaurantScanAngle]=useState(0),[restaurantScanMessage,setRestaurantScanMessage]=useState("");
+  const [showTrueRoomScan,setShowTrueRoomScan]=useState(false),[trueRoomScanSession,setTrueRoomScanSession]=useState<TrueRoomScanSession|null>(null),[trueRoomScanMessage,setTrueRoomScanMessage]=useState(""),[trueRoomScanBusy,setTrueRoomScanBusy]=useState(false);
 
   const eventVideoRef=useRef<HTMLVideoElement|null>(null),eventScannerControlsRef=useRef<IScannerControls|null>(null),eventScanLockRef=useRef(false),eventNativeDetectorRef=useRef<any>(null),eventNativeFrameRef=useRef<number|null>(null),eventNativeBusyRef=useRef(false),eventLastScanRef=useRef<{code:string;at:number}>({code:"",at:0});
   const eventHistoryRef=useRef<EventScanRecord[]>([]),eventModeRef=useRef<"save"|"redeem">("save"),eventPersonNameRef=useRef(""),eventIgnoreRef=useRef<{code:string;until:number}>({code:"",until:0}),eventSwipeStartRef=useRef<{id:string;x:number}|null>(null),eventAudioRef=useRef<AudioContext|null>(null);
   const restaurantCanvasRef=useRef<HTMLDivElement|null>(null),restaurantDragRef=useRef<{id:string;startX:number;startY:number;origX:number;origY:number}|null>(null);
   const restaurantScanVideoRef=useRef<HTMLVideoElement|null>(null),restaurantScanStreamRef=useRef<MediaStream|null>(null),restaurantPollRef=useRef<number|null>(null),restaurantUnreadRef=useRef(0);
+  const trueRoomScanPollRef=useRef<number|null>(null),trueRoomScanApplyingRef=useRef(false);
 
 
   useEffect(()=>{eventHistoryRef.current=eventScanHistory},[eventScanHistory]);
@@ -635,6 +656,94 @@ export default function Home(){
       setRestaurantLayout(clean);setRestaurantLayoutDraft(null);setRestaurantEditing(false);setRestaurantSelectedElement(null);setRestaurantError("");setNotice("Restaurant-Raumplan gespeichert");
     }catch(error){setRestaurantError(error instanceof Error?error.message:"Raumplan konnte nicht gespeichert werden")}finally{setRestaurantLoading(false)}
   };
+
+  const normalizeTrueRoomScanLayout=(result:any):RestaurantLayout=>{
+    const raw=result?.layout||result;
+    if(!raw||typeof raw!=="object")throw new Error("RoomPlan hat keinen Raumplan geliefert.");
+    const width=Math.max(500,Math.min(2600,Number(raw.width)||1000));
+    const height=Math.max(400,Math.min(2200,Number(raw.height)||650));
+    const allowedTypes=new Set<RestaurantElementType>(["table","kitchen","counter","entrance"]);
+    const elements=(Array.isArray(raw.elements)?raw.elements:[]).map((item:any,index:number)=>{
+      const type=String(item?.type||"") as RestaurantElementType;
+      if(!allowedTypes.has(type))return null;
+      const w=Math.max(35,Math.min(width,Number(item.w)||90)),h=Math.max(35,Math.min(height,Number(item.h)||90));
+      const x=Math.max(0,Math.min(width-w,Number(item.x)||0)),y=Math.max(0,Math.min(height-h,Number(item.y)||0));
+      const label=String(item.label||(`${type==="table"?"Tisch":type==="kitchen"?"Küche":type==="counter"?"Theke":"Eingang"} ${index+1}`)).slice(0,80);
+      return{
+        id:String(item.id||crypto.randomUUID()),type,x,y,w,h,label,
+        number:type==="table"?String(item.number||index+1):undefined,
+        serviceMode:type==="table"?(["all","food","drinks"].includes(String(item.serviceMode))?item.serviceMode:"all"):undefined,
+        shape:type==="table"?(item.shape==="rect"?"rect":"round"):item.shape==="round"?"round":"rect",
+        rotation:Number.isFinite(Number(item.rotation))?Number(item.rotation):0,
+        confidence:String(item.confidence||"").slice(0,20)||undefined,
+        sourceCategory:String(item.sourceCategory||"").slice(0,40)||undefined
+      } as RestaurantElement;
+    }).filter(Boolean) as RestaurantElement[];
+    const surfaces=(Array.isArray(raw.surfaces)?raw.surfaces:[]).map((surface:any,index:number)=>{
+      const kind=String(surface?.kind||"wall") as RestaurantSurfaceKind;
+      if(!["wall","door","window","opening"].includes(kind))return null;
+      return{
+        id:String(surface.id||`surface-${index}`),kind,
+        x:Math.max(0,Math.min(width,Number(surface.x)||0)),
+        y:Math.max(0,Math.min(height,Number(surface.y)||0)),
+        length:Math.max(5,Math.min(Math.max(width,height),Number(surface.length)||20)),
+        rotation:Number.isFinite(Number(surface.rotation))?Number(surface.rotation):0,
+        confidence:String(surface.confidence||"").slice(0,20)||undefined
+      } as RestaurantSurface;
+    }).filter(Boolean) as RestaurantSurface[];
+    return{
+      width,height,mode:"roomplan",elements,surfaces,
+      roomMeters:raw.roomMeters&&typeof raw.roomMeters==="object"?{width:Math.max(0,Number(raw.roomMeters.width)||0),depth:Math.max(0,Number(raw.roomMeters.depth)||0)}:undefined,
+      scanSource:"apple-roomplan",updatedAt:Date.now()
+    };
+  };
+  const stopTrueRoomScanPolling=()=>{if(trueRoomScanPollRef.current){window.clearInterval(trueRoomScanPollRef.current);trueRoomScanPollRef.current=null}};
+  const closeTrueRoomScan=async()=>{
+    stopTrueRoomScanPolling();
+    const session=trueRoomScanSession;
+    setShowTrueRoomScan(false);setTrueRoomScanSession(null);setTrueRoomScanMessage("");trueRoomScanApplyingRef.current=false;
+    if(session?.id&&session.status!=="ready"&&session.status!=="used"){try{await roomScanSync("cancel_session",{id:session.id})}catch{}}
+  };
+  const applyTrueRoomScanResult=async(sessionId:string,result:any)=>{
+    if(trueRoomScanApplyingRef.current)return;
+    trueRoomScanApplyingRef.current=true;
+    try{
+      setTrueRoomScanBusy(true);setTrueRoomScanMessage("RoomPlan wurde empfangen · echter Grundriss wird übernommen …");
+      const clean=normalizeTrueRoomScanLayout(result);
+      await restaurantSync("save_layout",{storeName:restaurantStoreName,payload:clean});
+      try{await roomScanSync("mark_used",{id:sessionId})}catch{}
+      setRestaurantLayout(clean);setRestaurantLayoutDraft(structuredClone(clean));setRestaurantEditing(true);setRestaurantSelectedElement(null);
+      setTrueRoomScanMessage(`Fertig · ${clean.elements.filter(element=>element.type==="table").length} Tische, ${clean.surfaces?.filter(surface=>surface.kind==="wall").length||0} Wände erkannt`);
+      setNotice("Echter RoomPlan-Raumscan übernommen");
+      window.setTimeout(()=>{stopTrueRoomScanPolling();setShowTrueRoomScan(false);setTrueRoomScanSession(null);setTrueRoomScanMessage("");trueRoomScanApplyingRef.current=false},1200);
+    }catch(error){trueRoomScanApplyingRef.current=false;setTrueRoomScanMessage(error instanceof Error?error.message:"RoomPlan konnte nicht übernommen werden")}finally{setTrueRoomScanBusy(false)}
+  };
+  const pollTrueRoomScan=async(sessionId:string)=>{
+    try{
+      const result=await roomScanSync("get_session",{id:sessionId});
+      const status=String(result.status||"waiting");
+      setTrueRoomScanSession(current=>current&&current.id===sessionId?{...current,status}:current);
+      if(status==="scanning")setTrueRoomScanMessage("iPhone/iPad scannt gerade den Raum … gehe langsam an allen Wänden, Tischen und der Theke vorbei.");
+      else if(status==="waiting")setTrueRoomScanMessage("Warte auf das LiDAR-Gerät · QR-Code mit der RoomScan-App öffnen.");
+      else if(status==="ready"&&result.result)await applyTrueRoomScanResult(sessionId,result.result);
+      else if(status==="expired"){stopTrueRoomScanPolling();setTrueRoomScanMessage("Der Pairing-Code ist abgelaufen. Starte einen neuen echten Raumscan.")}
+      else if(status==="cancelled"){stopTrueRoomScanPolling();setTrueRoomScanMessage("Raumscan wurde abgebrochen.")}
+    }catch(error){setTrueRoomScanMessage(error instanceof Error?error.message:"RoomScan-Status konnte nicht geladen werden")}
+  };
+  const startTrueRoomScan=async()=>{
+    try{
+      setTrueRoomScanBusy(true);setTrueRoomScanMessage("Sicheres Pairing wird erstellt …");setShowTrueRoomScan(true);
+      const result=await roomScanSync("create_session",{storeName:restaurantStoreName});
+      const nativeLink=String(result.deepLink);
+      const deepLink=typeof window!=="undefined"?`${window.location.origin}/roomscan?link=${encodeURIComponent(nativeLink)}&code=${encodeURIComponent(String(result.pairCode||""))}`:nativeLink;
+      const session:TrueRoomScanSession={id:String(result.id),pairCode:String(result.pairCode),secret:String(result.secret),deepLink,nativeLink,expiresAt:Number(result.expiresAt)||Date.now()+900000,status:"waiting",companyName:result.companyName,storeName:result.storeName};
+      setTrueRoomScanSession(session);setTrueRoomScanMessage("QR-Code mit einem LiDAR-iPhone/iPad öffnen und den Raum vollständig filmen.");
+      stopTrueRoomScanPolling();
+      trueRoomScanPollRef.current=window.setInterval(()=>void pollTrueRoomScan(session.id),1000);
+      void pollTrueRoomScan(session.id);
+    }catch(error){setTrueRoomScanMessage(error instanceof Error?error.message:"Echter Raumscan konnte nicht gestartet werden")}finally{setTrueRoomScanBusy(false)}
+  };
+  useEffect(()=>()=>stopTrueRoomScanPolling(),[]);
 
   const stopRestaurantScan=()=>{
     if(restaurantScanStreamRef.current){restaurantScanStreamRef.current.getTracks().forEach(track=>track.stop());restaurantScanStreamRef.current=null}
@@ -1247,26 +1356,28 @@ export default function Home(){
 
       {!restaurantLayout&&!restaurantEditing?<section className="restaurant-start">
         <div className="restaurant-start-card"><span className="restaurant-start-icon">🍽️</span><span className="modal-kicker">RAUM EINRICHTEN</span><h1>Wie möchtest du dein Restaurant anlegen?</h1><p>Der Raumplan wird für die ganze Firma gespeichert. Danach sehen alle Mitarbeiter dieselben Tische, Bestellungen und Status.</p>
-          <div className="restaurant-start-options">
+          <div className="restaurant-start-options three">
+            <button className="true-roomscan-option" onClick={()=>void startTrueRoomScan()}><span>⌁</span><strong>Echter Raumscan <em>LiDAR</em></strong><small>Raum komplett filmen. Wände, Türen und Tische werden mit echten Maßen und Positionen übernommen.</small></button>
             <button onClick={beginRestaurantManual}><span>✎</span><strong>Manuell planen</strong><small>Raumgröße einstellen, Tische/Küche/Theke/Eingang hinzufügen und frei verschieben.</small></button>
-            <button onClick={()=>void startRestaurantScan()}><span>◎</span><strong>Raumscan-Assistent <em>BETA</em></strong><small>Kamera + mehrere Scanpunkte. Positionen werden automatisch als Raumplan vorgeschlagen.</small></button>
+            <button onClick={()=>void startRestaurantScan()}><span>◎</span><strong>Browser-Assistent</strong><small>Fallback ohne LiDAR: Kamera + markierte Scanpunkte als bearbeitbarer Vorschlag.</small></button>
           </div>
-          <div className="restaurant-scan-note">Hinweis: Vollautomatische LiDAR-Raumerkennung ist in einer normalen Browser-Webseite nicht auf jedem Handy verfügbar. Der Assistent nutzt Kamera + Geräteausrichtung und lässt erkannte Bereiche bestätigen.</div>
+          <div className="restaurant-scan-note strong">Der echte Scan nutzt Apples RoomPlan auf einem LiDAR-fähigen iPhone/iPad. Die Kasse erhält danach automatisch die gemessenen Positionen und Abmessungen.</div>
         </div>
       </section>:<div className={`restaurant-workspace ${restaurantEditing?"editing":""}`}>
         <section className="restaurant-map-panel">
           <div className="restaurant-map-toolbar">
-            <div><span className="modal-kicker">{restaurantEditing?"RAUMPLAN BEARBEITEN":"TISCHPLAN"}</span><h2>{restaurantEditing?"Inventar platzieren":"Restaurant live"}</h2></div>
+            <div><span className="modal-kicker">{restaurantEditing?"RAUMPLAN BEARBEITEN":"TISCHPLAN"}</span><h2>{restaurantEditing?"Inventar platzieren":"Restaurant live"}</h2>{layout?.mode==="roomplan"&&<small className="roomplan-badge">⌁ Apple RoomPlan · echte Raumkoordinaten{layout.roomMeters?.width?` · ${layout.roomMeters.width.toFixed(1)} × ${layout.roomMeters.depth.toFixed(1)} m`:""}</small>}</div>
             {restaurantEditing&&restaurantLayoutDraft?<div className="restaurant-room-size"><label>Breite <input type="range" min="600" max="1800" step="50" value={restaurantLayoutDraft.width} onChange={e=>setRestaurantLayoutDraft({...restaurantLayoutDraft,width:Number(e.target.value)})}/><b>{restaurantLayoutDraft.width}</b></label><label>Tiefe <input type="range" min="400" max="1200" step="50" value={restaurantLayoutDraft.height} onChange={e=>setRestaurantLayoutDraft({...restaurantLayoutDraft,height:Number(e.target.value)})}/><b>{restaurantLayoutDraft.height}</b></label></div>:<div className="restaurant-map-legend"><span className="empty">Frei</span><span className="new">Neu</span><span className="preparing">In Arbeit</span><span className="done">Fertig</span></div>}
           </div>
-          {restaurantEditing&&<div className="restaurant-inventory"><strong>Inventar</strong><button onClick={()=>addRestaurantElement("table")}>＋ Tisch</button><button onClick={()=>addRestaurantElement("kitchen")}>＋ Küche</button><button onClick={()=>addRestaurantElement("counter")}>＋ Theke</button><button onClick={()=>addRestaurantElement("entrance")}>＋ Eingang</button><button className="scan-button" onClick={()=>void startRestaurantScan()}>◎ Raumscan ergänzen</button></div>}
+          {restaurantEditing&&<div className="restaurant-inventory"><strong>Inventar</strong><button onClick={()=>addRestaurantElement("table")}>＋ Tisch</button><button onClick={()=>addRestaurantElement("kitchen")}>＋ Küche</button><button onClick={()=>addRestaurantElement("counter")}>＋ Theke</button><button onClick={()=>addRestaurantElement("entrance")}>＋ Eingang</button><button className="scan-button true" onClick={()=>void startTrueRoomScan()}>⌁ Echter RoomPlan-Scan</button><button className="scan-button" onClick={()=>void startRestaurantScan()}>◎ Browser-Assistent</button></div>}
           <div className="restaurant-map-scroll">
             <div ref={restaurantCanvasRef} className="restaurant-canvas" style={{aspectRatio:`${layout?.width||1000}/${layout?.height||650}`}} onClick={()=>restaurantEditing&&setRestaurantSelectedElement(null)}>
               <div className="restaurant-grid-lines"/>
+              {(layout?.surfaces||[]).map(surface=><i key={surface.id} className={`restaurant-scan-surface ${surface.kind}`} style={{left:`${surface.x/(layout?.width||1000)*100}%`,top:`${surface.y/(layout?.height||650)*100}%`,width:`${surface.length/(layout?.width||1000)*100}%`,transform:`translate(-50%,-50%) rotate(${surface.rotation||0}deg)`}}><span>{surface.kind==="door"?"Tür":surface.kind==="window"?"Fenster":surface.kind==="opening"?"Öffnung":""}</span></i>)}
               {(layout?.elements||[]).map(element=>{
                 const status=element.type==="table"?restaurantStatusFor(element.id):"";
                 const unread=element.type==="table"&&restaurantOrdersFor(element.id).some(order=>order.unread);
-                const style={left:`${element.x/(layout?.width||1000)*100}%`,top:`${element.y/(layout?.height||650)*100}%`,width:`${element.w/(layout?.width||1000)*100}%`,height:`${element.h/(layout?.height||650)*100}%`};
+                const style={left:`${element.x/(layout?.width||1000)*100}%`,top:`${element.y/(layout?.height||650)*100}%`,width:`${element.w/(layout?.width||1000)*100}%`,height:`${element.h/(layout?.height||650)*100}%`,transform:`rotate(${element.rotation||0}deg)`};
                 return <button type="button" data-id={element.id} key={element.id} className={`restaurant-room-element ${element.type} ${status} ${element.shape||"rect"} ${restaurantSelectedElement===element.id?"selected":""}`} style={style} onClick={event=>{event.stopPropagation();if(restaurantEditing)setRestaurantSelectedElement(element.id);else if(element.type==="table")void openRestaurantTable(element)}} onPointerDown={event=>onRestaurantElementPointerDown(event,element)} onPointerMove={onRestaurantElementPointerMove} onPointerUp={onRestaurantElementPointerUp} onPointerCancel={onRestaurantElementPointerUp}>
                   {unread&&<i className="restaurant-unread-badge">1</i>}
                   <span>{element.type==="table"?"◉":element.type==="kitchen"?"♨":element.type==="counter"?"▰":"⇥"}</span><strong>{element.label}</strong>{element.type==="table"&&<small>{element.serviceMode==="drinks"?"Nur Getränke":element.serviceMode==="food"?"Nur Essen":"Essen & Getränke"}{restaurantTotalFor(element.id)>0?` · ${money(restaurantTotalFor(element.id))}`:""}</small>}
@@ -1293,7 +1404,22 @@ export default function Home(){
         </aside>}
       </div>}
 
-      {restaurantScanActive&&<div className="modal-backdrop restaurant-scan-backdrop"><section className="restaurant-scan-modal"><button className="modal-close" onClick={stopRestaurantScan}>×</button><span className="modal-kicker">RAUMSCAN · BETA</span><h2>Einmal langsam durch den Raum drehen</h2><p>{restaurantScanMessage}</p><div className="restaurant-scan-camera"><video ref={restaurantScanVideoRef} playsInline muted/><div className="restaurant-scan-angle">{Math.round(restaurantScanAngle)}°</div><div className="restaurant-scan-cross">＋</div></div><div className="restaurant-scan-capture"><button onClick={()=>captureRestaurantScanPoint("table")}>◉ Tisch erfassen</button><button onClick={()=>captureRestaurantScanPoint("kitchen")}>♨ Küche</button><button onClick={()=>captureRestaurantScanPoint("counter")}>▰ Theke</button><button onClick={()=>captureRestaurantScanPoint("entrance")}>⇥ Eingang</button></div><div className="restaurant-scan-points">{restaurantScanPoints.map(point=><span key={point.id}>{point.label} · {Math.round(point.angle)}°</span>)}</div><button className="save-form" disabled={!restaurantScanPoints.length} onClick={createLayoutFromScan}>Vorschlag als Raumplan übernehmen</button></section></div>}
+      {showTrueRoomScan&&<div className="modal-backdrop true-roomscan-backdrop"><section className="true-roomscan-modal">
+        <button className="modal-close" onClick={()=>void closeTrueRoomScan()}>×</button>
+        <span className="modal-kicker">ECHTER RAUMSCAN · APPLE ROOMPLAN</span>
+        <h2>Raum einmal komplett mit LiDAR filmen</h2>
+        <p>Öffne diesen QR-Code mit dem LiDAR-iPhone/iPad. Die RoomScan-App misst Wände, Türen, Öffnungen und Möbel und überträgt ihre echten Positionen direkt in diesen Tischplan.</p>
+        {trueRoomScanSession?<div className="true-roomscan-pair">
+          <div className="true-roomscan-qr"><RoomScanPairQr value={trueRoomScanSession.deepLink}/><small>Mit der iPhone-Kamera scannen</small></div>
+          <div className="true-roomscan-code"><small>PAIRING-CODE</small><strong>{trueRoomScanSession.pairCode}</strong><span>gültig bis {new Date(trueRoomScanSession.expiresAt).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}</span><button type="button" onClick={()=>navigator.clipboard?.writeText(trueRoomScanSession.deepLink)}>Pairing-Link kopieren</button><a href={trueRoomScanSession.nativeLink||trueRoomScanSession.deepLink}>RoomScan-App öffnen</a></div>
+        </div>:<div className="true-roomscan-loading">Pairing wird vorbereitet …</div>}
+        <div className={`true-roomscan-status ${trueRoomScanSession?.status||"waiting"}`}><i/>{trueRoomScanMessage||"Warte auf RoomScan …"}</div>
+        <div className="true-roomscan-steps"><div><b>1</b><span>QR mit LiDAR-iPhone/iPad öffnen</span></div><div><b>2</b><span>Langsam alle Wände, Tische, Küche und Theke filmen</span></div><div><b>3</b><span>Scan beenden – Grundriss erscheint hier automatisch</span></div></div>
+        <div className="true-roomscan-facts"><span>✓ echte Maße</span><span>✓ echte Positionen</span><span>✓ Tisch-Erkennung</span><span>✓ Türen/Wände</span></div>
+        <button className="secondary true-roomscan-cancel" disabled={trueRoomScanBusy} onClick={()=>void closeTrueRoomScan()}>Abbrechen</button>
+      </section></div>}
+
+      {restaurantScanActive&&<div className="modal-backdrop restaurant-scan-backdrop"><section className="restaurant-scan-modal"><button className="modal-close" onClick={stopRestaurantScan}>×</button><span className="modal-kicker">BROWSER-ASSISTENT · FALLBACK</span><h2>Scanpunkte manuell markieren</h2><p>{restaurantScanMessage}</p><div className="restaurant-scan-camera"><video ref={restaurantScanVideoRef} playsInline muted/><div className="restaurant-scan-angle">{Math.round(restaurantScanAngle)}°</div><div className="restaurant-scan-cross">＋</div></div><div className="restaurant-scan-capture"><button onClick={()=>captureRestaurantScanPoint("table")}>◉ Tisch erfassen</button><button onClick={()=>captureRestaurantScanPoint("kitchen")}>♨ Küche</button><button onClick={()=>captureRestaurantScanPoint("counter")}>▰ Theke</button><button onClick={()=>captureRestaurantScanPoint("entrance")}>⇥ Eingang</button></div><div className="restaurant-scan-points">{restaurantScanPoints.map(point=><span key={point.id}>{point.label} · {Math.round(point.angle)}°</span>)}</div><button className="save-form" disabled={!restaurantScanPoints.length} onClick={createLayoutFromScan}>Vorschlag als Raumplan übernehmen</button></section></div>}
 
       {showRestaurantProduct&&<div className="modal-backdrop"><form className="form-modal restaurant-product-modal" onSubmit={createRestaurantMenuProduct}><button type="button" className="modal-close" onClick={()=>setShowRestaurantProduct(false)}>×</button><span className="modal-kicker">RESTAURANTKARTE</span><h2>Menüartikel hinzufügen</h2><label>Name<input value={restaurantProductDraft.name} onChange={e=>setRestaurantProductDraft({...restaurantProductDraft,name:e.target.value})} placeholder="z. B. Cola, Pizza Margherita"/></label><div className="restaurant-product-fields"><label>Preis<input inputMode="decimal" value={restaurantProductDraft.price} onChange={e=>setRestaurantProductDraft({...restaurantProductDraft,price:e.target.value})} placeholder="0,00"/></label><label>Kategorie<select value={restaurantProductDraft.category} onChange={e=>setRestaurantProductDraft({...restaurantProductDraft,category:e.target.value})}><option>Speisen</option><option>Getränke</option><option>Dessert</option><option>Extras</option></select></label><label>Icon<input value={restaurantProductDraft.icon} onChange={e=>setRestaurantProductDraft({...restaurantProductDraft,icon:e.target.value})}/></label></div><button className="save-form" type="submit">Menüartikel speichern</button></form></div>}
 

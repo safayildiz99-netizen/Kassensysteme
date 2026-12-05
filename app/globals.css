@@ -496,3 +496,34 @@
 .store-ad-manager-button{width:100%;margin-top:8px;border:1px solid #d7e3ea;background:#f5f9fb;border-radius:12px;padding:11px;font-weight:900;color:#29475d;cursor:pointer}
 .open-ad-manager-inline{margin-top:9px;border:0;border-radius:9px;padding:8px 10px;background:#173f58;color:#fff;font-weight:850;cursor:pointer}
 @media(max-width:760px){.ad-manager-top,.ad-manager-add-grid{grid-template-columns:1fr}.ad-manager-list article{grid-template-columns:86px minmax(0,1fr);}.ad-manager-preview{width:86px;height:68px}.ad-manager-actions{grid-column:1/-1;justify-content:flex-end}}
+
+
+/* ===== ECHTER APPLE ROOMPLAN / LIDAR SCAN ===== */
+.restaurant-start-options.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.restaurant-start-options .true-roomscan-option{border:2px solid #19795f;background:linear-gradient(145deg,#f3fffb,#e8f8f2);box-shadow:0 12px 30px rgba(25,121,95,.12)}
+.restaurant-start-options .true-roomscan-option>span{background:#19795f;color:#fff}
+.restaurant-start-options .true-roomscan-option em{font-style:normal;font-size:9px;padding:3px 6px;border-radius:20px;background:#19795f;color:#fff;margin-left:5px;vertical-align:middle}
+.restaurant-scan-note.strong{border-left:4px solid #19795f;background:#f0faf6;color:#385d50;font-weight:700}
+.roomplan-badge{display:inline-flex;margin-top:5px;padding:4px 8px;border-radius:999px;background:#e6f7f0;color:#11684f;font-weight:850;font-size:10px}
+.restaurant-scan-surface{position:absolute;height:4px;transform-origin:center center;z-index:2;pointer-events:none;border-radius:99px;background:#324e60;box-shadow:0 0 0 1px rgba(255,255,255,.55)}
+.restaurant-scan-surface.wall{height:5px;background:#31485a}
+.restaurant-scan-surface.door{height:7px;background:#21a36f}
+.restaurant-scan-surface.window{height:5px;background:#52a8d7}
+.restaurant-scan-surface.opening{height:5px;background:repeating-linear-gradient(90deg,#d4922d 0 8px,transparent 8px 13px)}
+.restaurant-scan-surface span{position:absolute;left:50%;top:-16px;transform:translateX(-50%);white-space:nowrap;font-style:normal;font-size:8px;font-weight:900;color:#607587}
+.restaurant-room-element{transform-origin:center center}
+.restaurant-inventory .scan-button.true{background:#16775b;color:#fff;border-color:#16775b}
+.true-roomscan-backdrop{z-index:180}
+.true-roomscan-modal{width:min(820px,94vw);max-height:92vh;overflow:auto;background:#fff;border-radius:24px;padding:26px;position:relative;box-shadow:0 30px 90px rgba(14,32,46,.32)}
+.true-roomscan-modal h2{font-size:30px;margin:6px 0}.true-roomscan-modal>p{color:#6e8292;max-width:720px}
+.true-roomscan-pair{display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;align-items:center;margin:20px 0;padding:18px;border:1px solid #dce7e2;border-radius:18px;background:#f8fcfa}
+.true-roomscan-qr{text-align:center}.roomscan-pair-qr{background:#fff;border-radius:14px;padding:10px;display:inline-grid;place-items:center;box-shadow:0 7px 20px rgba(20,50,68,.08)}.roomscan-pair-qr canvas{display:block;width:220px!important;height:220px!important;max-width:100%}.true-roomscan-qr small{display:block;margin-top:7px;color:#778a98;font-weight:750}
+.true-roomscan-code small{display:block;color:#718794;font-weight:900;letter-spacing:.1em}.true-roomscan-code strong{display:block;font-size:42px;letter-spacing:.13em;color:#173c50;margin:3px 0}.true-roomscan-code span{display:block;color:#7a8c98;margin-bottom:12px}.true-roomscan-code button,.true-roomscan-code a{display:inline-flex;margin:3px 6px 3px 0;padding:9px 11px;border-radius:9px;border:1px solid #d3e0e6;background:#fff;color:#27485d;text-decoration:none;font-weight:850;cursor:pointer}
+.true-roomscan-code a{background:#17775b;color:#fff;border-color:#17775b}
+.true-roomscan-status{display:flex;align-items:center;gap:9px;padding:12px 14px;border-radius:12px;background:#f0f4f6;color:#536c7d;font-weight:800}.true-roomscan-status i{width:10px;height:10px;border-radius:50%;background:#a5b2bc;box-shadow:0 0 0 5px rgba(165,178,188,.16)}.true-roomscan-status.scanning i{background:#e2a62c;animation:roomscanpulse 1s infinite}.true-roomscan-status.ready i,.true-roomscan-status.used i{background:#24a06f}
+@keyframes roomscanpulse{50%{transform:scale(1.35);opacity:.55}}
+.true-roomscan-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:15px 0}.true-roomscan-steps div{display:flex;gap:8px;align-items:flex-start;border:1px solid #e1e8ec;border-radius:11px;padding:10px;background:#fff}.true-roomscan-steps b{flex:0 0 25px;height:25px;border-radius:50%;display:grid;place-items:center;background:#173f55;color:#fff}.true-roomscan-steps span{font-size:11px;color:#62798a;font-weight:750}
+.true-roomscan-facts{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.true-roomscan-facts span{padding:5px 8px;border-radius:999px;background:#eaf7f2;color:#17694f;font-size:10px;font-weight:900}
+.true-roomscan-cancel{width:100%;margin-top:8px}
+.true-roomscan-loading{padding:28px;text-align:center;background:#f5f8fa;border-radius:14px;color:#6b8190;font-weight:800}
+@media(max-width:850px){.restaurant-start-options.three{grid-template-columns:1fr}.true-roomscan-pair{grid-template-columns:1fr}.true-roomscan-steps{grid-template-columns:1fr}.true-roomscan-code{text-align:center}.roomscan-pair-qr canvas{width:190px!important;height:190px!important}}

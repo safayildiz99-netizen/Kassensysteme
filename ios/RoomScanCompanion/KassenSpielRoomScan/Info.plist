@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDisplayName</key>
+  <string>KassenSpiel RoomScan</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Die Kamera und der LiDAR-Scanner werden verwendet, um den Restaurant-Raum mit Apple RoomPlan zu vermessen.</string>
+  <key>UIRequiredDeviceCapabilities</key>
+  <array>
+    <string>arkit</string>
+  </array>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>de.kassenspiel.roomscan</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>kassenspielroomscan</string>
+      </array>
+    </dict>
+  </array>
+  <key>UILaunchScreen</key>
+  <dict/>
+</dict>
+</plist>
