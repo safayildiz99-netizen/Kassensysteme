@@ -176,3 +176,14 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Das eigentliche Logo in der Kasse bleibt unverändert.
 - Artikel, Gesamtbetrag, Zahlungsart, gegebenes Geld und Rückgeld werden weiterhin live übertragen.
 - Produkt-Barcode-Scanner unverändert.
+
+
+## Kundenanzeige – 50/50 Werbung
+- Kundenansicht ist jetzt dauerhaft in zwei gleich große Hälften geteilt.
+- Links: Einkauf, Artikel, Gesamtbetrag, Bar/Karte, gegebenes Geld und Rückgeld.
+- Rechts: automatisch wechselnde Werbung.
+- Produktwerbung wird automatisch aus den Produkten des aktiven Ladens erzeugt.
+- Produkte mit Bild werden bevorzugt angezeigt; Name und Preis erscheinen groß.
+- In den Einstellungen können zusätzlich YouTube- oder direkte MP4/WebM-URLs hinterlegt werden.
+- Videos und Produktwerbung wechseln automatisch.
+- Der normale Produkt-Barcode-Scanner wurde nicht verändert.

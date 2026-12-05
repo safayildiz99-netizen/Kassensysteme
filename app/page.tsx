@@ -16,7 +16,7 @@ type CustomStore={type:string;icon:string;description:string};
 type ExtendedTrackConstraints=MediaTrackConstraints&{focusMode?:"continuous";exposureMode?:"continuous"};
 type CartItem=Product&{quantity:number;basePrice?:number;baseUnit?:string;measured?:boolean};
 type Receipt={id:string;barcode:string;items:CartItem[];total:number;tax:number;payment:"Bar"|"Karte"|"Rückgabe";given?:number;change?:number;date:string;createdAt:number;number:string;kind:"sale"|"return";storeType:StoreType;originalNumber?:string;note?:string};
-type Settings={storeName:string;logo:string};
+type Settings={storeName:string;logo:string;adVideos?:string[]};
 type Coupon={id:number;code:string;label:string;amount:number;active:boolean};
 type AuthRole="superadmin"|"company_admin"|"employee";
 type AuthCompany={id:string;name:string;code:string;createdAt:number;allowedStores?:string[];allowCustomStore?:boolean};
@@ -25,6 +25,7 @@ type EventScanRecord={id:string;code:string;format:string;kind:string;time:strin
 type AccountState={customProducts:Product[];priceOverrides:Record<string,number>;coupons:Coupon[];settings:Settings;sales:number;transactions:number;stocks:Record<string,number>;customStores:CustomStore[];receiptHistory:Receipt[];eventScanHistory:EventScanRecord[]};
 type CustomerDisplayItem={id:string;name:string;quantity:number;unit:string;unitPrice:number;total:number};
 type CustomerDisplayPayload={status:"idle"|"shopping"|"payment"|"paid";storeName:string;storeType:string;logo:string;items:CustomerDisplayItem[];total:number;payment:"Bar"|"Karte"|null;given?:number;change?:number;receiptNumber?:string;updatedAt:number};
+type CustomerAdSlide={kind:"product";id:string;name:string;price:number;image?:string;icon?:string}|{kind:"video";id:string;url:string};
 type NativeBarcodeDetector={detect:(source:HTMLVideoElement|HTMLCanvasElement)=>Promise<Array<{rawValue:string}>>};
 type NativeBarcodeDetectorConstructor=new(options?:{formats?:string[]})=>NativeBarcodeDetector;
 
@@ -144,13 +145,14 @@ export default function Home(){
   const [companyDraft,setCompanyDraft]=useState({companyName:"",displayName:"",username:"",password:"",allowedStores:["Supermarkt"] as string[],customStoreName:"",allowCustomStore:false});
   const [editingCompanyId,setEditingCompanyId]=useState<string|null>(null),[companyPermissionDraft,setCompanyPermissionDraft]=useState({allowedStores:[] as string[],allowCustomStore:false});
   const [storeType,setStoreType]=useState<StoreType|null>(null);
-  const [customProducts,setCustomProducts]=useState<Product[]>([]),[settings,setSettings]=useState<Settings>({storeName:"Mein Supermarkt",logo:""}),[hydrated,setHydrated]=useState(false);
+  const [customProducts,setCustomProducts]=useState<Product[]>([]),[settings,setSettings]=useState<Settings>({storeName:"Mein Supermarkt",logo:"",adVideos:[]}),[hydrated,setHydrated]=useState(false);
   const [cart,setCart]=useState<CartItem[]>([]),[category,setCategory]=useState("Alle"),[search,setSearch]=useState(""),[barcode,setBarcode]=useState(""),[notice,setNotice]=useState("Kasse bereit");
   const [payment,setPayment]=useState<null|"cash"|"card">(null),[paymentAmount,setPaymentAmount]=useState(""),[cash,setCash]=useState(""),[paymentCouponCode,setPaymentCouponCode]=useState(""),[paymentCoupon,setPaymentCoupon]=useState<Coupon|null>(null),[paymentCouponError,setPaymentCouponError]=useState(""),[receipt,setReceipt]=useState<Receipt|null>(null),[sales,setSales]=useState(0),[transactions,setTransactions]=useState(0),[clock,setClock]=useState("--:--");
   const [customerFinalReceipt,setCustomerFinalReceipt]=useState<Receipt|null>(null);
   const [showCustomerMode,setShowCustomerMode]=useState(false);
   const [remoteCustomerData,setRemoteCustomerData]=useState<CustomerDisplayPayload|null>(null),[customerLiveConnected,setCustomerLiveConnected]=useState(false),[customerLiveError,setCustomerLiveError]=useState("");
-  const [showProduct,setShowProduct]=useState(false),[productError,setProductError]=useState(""),[autoImageLoading,setAutoImageLoading]=useState(false),[showSettings,setShowSettings]=useState(false),[logoDraft,setLogoDraft]=useState(""),[storeDraft,setStoreDraft]=useState("Mein Supermarkt");
+  const [showProduct,setShowProduct]=useState(false),[productError,setProductError]=useState(""),[autoImageLoading,setAutoImageLoading]=useState(false),[showSettings,setShowSettings]=useState(false),[logoDraft,setLogoDraft]=useState(""),[storeDraft,setStoreDraft]=useState("Mein Supermarkt"),[adVideosDraft,setAdVideosDraft]=useState("");
+  const [customerAdIndex,setCustomerAdIndex]=useState(0);
   const [receiptHistory,setReceiptHistory]=useState<Receipt[]>([]),[showHistory,setShowHistory]=useState(false),[editingReceipt,setEditingReceipt]=useState<Receipt|null>(null);
   const [showPrintManager,setShowPrintManager]=useState(false),[printSelection,setPrintSelection]=useState<string[]>([]);
   const [priceOverrides,setPriceOverrides]=useState<Record<string,number>>({}),[editingProduct,setEditingProduct]=useState<Product|null>(null),[editPrice,setEditPrice]=useState("");
@@ -175,11 +177,11 @@ export default function Home(){
   const accountSaveTimerRef=useRef<number|null>(null),accountPollTimerRef=useRef<number|null>(null),lastRemoteStateRef=useRef(0),skipNextAccountSaveRef=useRef(false),localAccountSavePendingRef=useRef(false);
   const customerPollBusyRef=useRef(false),customerPushTimerRef=useRef<number|null>(null),customerSenderIntervalRef=useRef<number|null>(null),customerLastPayloadRef=useRef(""),customerLastPushAtRef=useRef(0);
 
-  const emptyAccountState=():AccountState=>({customProducts:[],priceOverrides:{},coupons:[],settings:{storeName:"Mein Supermarkt",logo:""},sales:0,transactions:0,stocks:{},customStores:[],receiptHistory:[],eventScanHistory:[]});
-  const readLegacyAccountState=():AccountState=>{try{return{customProducts:JSON.parse(localStorage.getItem("kassenspiel-products")||"[]"),priceOverrides:JSON.parse(localStorage.getItem("kassenspiel-price-overrides")||"{}"),coupons:JSON.parse(localStorage.getItem("kassenspiel-coupons")||"[]"),settings:JSON.parse(localStorage.getItem("kassenspiel-settings")||"null")||{storeName:"Mein Supermarkt",logo:""},sales:Number(localStorage.getItem("kassenspiel-sales")||0),transactions:Number(localStorage.getItem("kassenspiel-transactions")||0),stocks:JSON.parse(localStorage.getItem("kassenspiel-stocks")||"{}"),customStores:JSON.parse(localStorage.getItem("kassenspiel-custom-stores")||"[]"),receiptHistory:JSON.parse(localStorage.getItem("kassenspiel-receipts")||"[]"),eventScanHistory:JSON.parse(localStorage.getItem("kassenspiel-v16-event-scans")||"[]")}}catch{return emptyAccountState()}};
+  const emptyAccountState=():AccountState=>({customProducts:[],priceOverrides:{},coupons:[],settings:{storeName:"Mein Supermarkt",logo:"",adVideos:[]},sales:0,transactions:0,stocks:{},customStores:[],receiptHistory:[],eventScanHistory:[]});
+  const readLegacyAccountState=():AccountState=>{try{return{customProducts:JSON.parse(localStorage.getItem("kassenspiel-products")||"[]"),priceOverrides:JSON.parse(localStorage.getItem("kassenspiel-price-overrides")||"{}"),coupons:JSON.parse(localStorage.getItem("kassenspiel-coupons")||"[]"),settings:JSON.parse(localStorage.getItem("kassenspiel-settings")||"null")||{storeName:"Mein Supermarkt",logo:"",adVideos:[]},sales:Number(localStorage.getItem("kassenspiel-sales")||0),transactions:Number(localStorage.getItem("kassenspiel-transactions")||0),stocks:JSON.parse(localStorage.getItem("kassenspiel-stocks")||"{}"),customStores:JSON.parse(localStorage.getItem("kassenspiel-custom-stores")||"[]"),receiptHistory:JSON.parse(localStorage.getItem("kassenspiel-receipts")||"[]"),eventScanHistory:JSON.parse(localStorage.getItem("kassenspiel-v16-event-scans")||"[]")}}catch{return emptyAccountState()}};
   const readLocalAccountState=(userId:string):AccountState|null=>{try{const raw=localStorage.getItem(accountStateKey(userId));return raw?JSON.parse(raw):null}catch{return null}};
   const isLegacyLocalUser=(userId:string)=>{if(userId==="global-admin")return true;try{const users=JSON.parse(localStorage.getItem(AUTH_USERS_KEY)||"[]") as AuthUser[];return Array.isArray(users)&&users.some(u=>u.id===userId)}catch{return false}};
-  const applyAccountState=(data:Partial<AccountState>|null|undefined)=>{const next={...emptyAccountState(),...(data||{})};setCustomProducts(Array.isArray(next.customProducts)?next.customProducts:[]);setPriceOverrides(next.priceOverrides||{});setCoupons(Array.isArray(next.coupons)?next.coupons:[]);setSettings(next.settings||{storeName:"Mein Supermarkt",logo:""});setStoreDraft((next.settings||{storeName:"Mein Supermarkt"}).storeName||"Mein Supermarkt");setLogoDraft((next.settings||{logo:""}).logo||"");setSales(Number(next.sales)||0);setTransactions(Number(next.transactions)||0);setStocks(next.stocks||{});setCustomStores(Array.isArray(next.customStores)?next.customStores:[]);setReceiptHistory(Array.isArray(next.receiptHistory)?next.receiptHistory:[]);setEventScanHistory(Array.isArray(next.eventScanHistory)?next.eventScanHistory:[])};
+  const applyAccountState=(data:Partial<AccountState>|null|undefined)=>{const next={...emptyAccountState(),...(data||{})};setCustomProducts(Array.isArray(next.customProducts)?next.customProducts:[]);setPriceOverrides(next.priceOverrides||{});setCoupons(Array.isArray(next.coupons)?next.coupons:[]);setSettings(next.settings||{storeName:"Mein Supermarkt",logo:""});setStoreDraft((next.settings||{storeName:"Mein Supermarkt"}).storeName||"Mein Supermarkt");setLogoDraft((next.settings||{logo:""}).logo||"");setAdVideosDraft(Array.isArray((next.settings as Settings|undefined)?.adVideos)?((next.settings as Settings).adVideos||[]).join("\n"):"");setSales(Number(next.sales)||0);setTransactions(Number(next.transactions)||0);setStocks(next.stocks||{});setCustomStores(Array.isArray(next.customStores)?next.customStores:[]);setReceiptHistory(Array.isArray(next.receiptHistory)?next.receiptHistory:[]);setEventScanHistory(Array.isArray(next.eventScanHistory)?next.eventScanHistory:[])};
   const currentAccountState=():AccountState=>({customProducts,priceOverrides,coupons,settings,sales,transactions,stocks,customStores,receiptHistory,eventScanHistory});
   const applyAuthPayload=(result:any)=>{if(Array.isArray(result.companies))setAuthCompanies(result.companies);if(Array.isArray(result.users))setAuthUsers(result.users)};
   const loadAccountState=async(user:AuthUser)=>{setHydrated(false);localAccountSavePendingRef.current=false;let source:AccountState|null=null;let updatedAt=0;try{const remote=await accountSync("load_state");source=remote.state as AccountState|null;updatedAt=Number(remote.updatedAt)||0}catch{}if(!source){source=readLocalAccountState(user.id)||(isLegacyLocalUser(user.id)?readLegacyAccountState():emptyAccountState());try{const saved=await accountSync("save_state",{state:source});updatedAt=Number(saved.updatedAt)||Date.now()}catch{}}lastRemoteStateRef.current=updatedAt;skipNextAccountSaveRef.current=true;applyAccountState(source);try{localStorage.setItem(accountStateKey(user.id),JSON.stringify(source))}catch{}setHydrated(true)};
@@ -278,6 +280,38 @@ export default function Home(){
     return()=>{cancelled=true;window.clearInterval(timer);customerPollBusyRef.current=false};
   },[showCustomerMode]);
   const customerViewData:CustomerDisplayPayload=remoteCustomerData||{status:"idle",storeName:"Kassenspiel",storeType:"Live-Kundenansicht",logo:"",items:[],total:0,payment:null,updatedAt:0};
+  const customerAdStore=customerViewData.storeType||"";
+  const customerAdProducts=allProducts.filter(product=>{
+    if(customerAdStore&&customerAdStore!=="Alle"&&product.storeType!==customerAdStore)return false;
+    return product.price>=0;
+  });
+  const customerAdProductSlides:CustomerAdSlide[]=[...customerAdProducts]
+    .sort((a,b)=>Number(!!b.image)-Number(!!a.image))
+    .slice(0,10)
+    .map(product=>({kind:"product" as const,id:`product-${product.id}`,name:product.name,price:product.price,image:product.image,icon:product.icon}));
+  const customerAdVideoSlides:CustomerAdSlide[]=(settings.adVideos||[]).filter(Boolean).slice(0,12).map((url,index)=>({kind:"video" as const,id:`video-${index}-${url}`,url}));
+  const customerAdSlides:CustomerAdSlide[]=[...customerAdVideoSlides,...customerAdProductSlides];
+  const customerAdSlide=customerAdSlides.length?customerAdSlides[customerAdIndex%customerAdSlides.length]:null;
+  const youtubeEmbedUrl=(url:string)=>{
+    try{
+      const parsed=new URL(url);
+      let id="";
+      if(parsed.hostname.includes("youtu.be"))id=parsed.pathname.split("/").filter(Boolean)[0]||"";
+      else if(parsed.hostname.includes("youtube.com")){
+        id=parsed.searchParams.get("v")||"";
+        if(!id&&parsed.pathname.includes("/shorts/"))id=parsed.pathname.split("/shorts/")[1]?.split("/")[0]||"";
+        if(!id&&parsed.pathname.includes("/embed/"))id=parsed.pathname.split("/embed/")[1]?.split("/")[0]||"";
+      }
+      return id?`https://www.youtube.com/embed/${id}?autoplay=1&mute=1&controls=0&loop=1&playlist=${id}&modestbranding=1&rel=0`:"";
+    }catch{return ""}
+  };
+  useEffect(()=>{
+    if(!showCustomerMode||customerAdSlides.length<=1)return;
+    const timer=window.setInterval(()=>setCustomerAdIndex(index=>(index+1)%customerAdSlides.length),8000);
+    return()=>window.clearInterval(timer);
+  },[showCustomerMode,customerAdSlides.length]);
+  useEffect(()=>{setCustomerAdIndex(0)},[customerAdStore,settings.adVideos?.join("|")]);
+
   useEffect(()=>{if(cart.length&&customerFinalReceipt)setCustomerFinalReceipt(null)},[cart.length,customerFinalReceipt]);
   const printReceipts=printSelection.map(id=>receiptHistory.find(record=>record.id===id)).filter((record):record is Receipt=>!!record);
   const measureBase=measuringItem?measureData(measuringItem.baseUnit||measuringItem.unit):null,measureTarget=measureData(`1 ${measureUnit}`),measureValue=Number(measureAmount.replace(",",".")),measurePreview=measuringItem&&measureBase&&measureTarget&&measureBase.group===measureTarget.group&&Number.isFinite(measureValue)&&measureValue>0?Math.round(((measuringItem.basePrice??measuringItem.price)*(measureValue*measureTarget.factor)/(measureBase.amount*measureBase.factor))*100)/100:null;
@@ -685,7 +719,7 @@ export default function Home(){
   const captureProductPhoto=()=>{const video=productVideoRef.current;if(!video||video.readyState<2){setPhotoCameraError("Das Kamerabild ist noch nicht bereit.");return}const source=document.createElement("canvas");source.width=video.videoWidth;source.height=video.videoHeight;const sourceCtx=source.getContext("2d");if(!sourceCtx)return;sourceCtx.drawImage(video,0,0);const max=720,scale=Math.min(1,max/Math.max(source.width,source.height)),output=document.createElement("canvas");output.width=Math.round(source.width*scale);output.height=Math.round(source.height*scale);const outputCtx=output.getContext("2d");if(!outputCtx)return;outputCtx.drawImage(source,0,0,output.width,output.height);setNewProduct(p=>({...p,image:output.toDataURL("image/jpeg",.8)}));stopProductCamera();setNotice("Produktfoto aufgenommen")};
   useEffect(()=>()=>productStreamRef.current?.getTracks().forEach(track=>track.stop()),[]);
   const loadLogo=(file?:File)=>{if(!file)return;if(!file.type.startsWith("image/")){setNotice("Bitte eine Bilddatei auswählen");return}const reader=new FileReader();reader.onload=()=>{const img=new Image();img.onload=()=>{const max=600,scale=Math.min(1,max/Math.max(img.width,img.height)),canvas=document.createElement("canvas");canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);const ctx=canvas.getContext("2d");if(!ctx)return;ctx.filter="grayscale(1) contrast(1.15)";ctx.drawImage(img,0,0,canvas.width,canvas.height);setLogoDraft(canvas.toDataURL("image/png"))};img.src=String(reader.result)};reader.readAsDataURL(file)};
-  const saveSettings=()=>{setSettings({storeName:storeDraft.trim()||"Mein Laden",logo:logoDraft});setShowSettings(false);setNotice("Bon-Design wurde gespeichert")};
+  const saveSettings=()=>{const adVideos=adVideosDraft.split(/\n|,/).map(v=>v.trim()).filter(Boolean).slice(0,12);setSettings({storeName:storeDraft.trim()||"Mein Laden",logo:logoDraft,adVideos});setShowSettings(false);setNotice("Laden & Kundenwerbung wurden gespeichert")};
   const saveReceipt=()=>{if(!receipt)return;const logo=settings.logo?`<img src="${settings.logo}" style="display:block;max-width:150px;max-height:70px;margin:0 auto;filter:grayscale(1)">`:`<h2>${settings.storeName}</h2>`;const lines=receipt.items.map(i=>`<div><span>${i.quantity} × ${i.name}</span><b>${money(i.quantity*i.price)}</b></div>`).join("");const barcodeCanvas=document.querySelector(".receipt-preview-modal .receipt-barcode canvas") as HTMLCanvasElement|null;const barcodeImage=barcodeCanvas?.toDataURL("image/png")||"";const html=`<!doctype html><meta charset="utf-8"><title>Bon ${receipt.number}</title><style>body{width:72mm;margin:0 auto;padding:6mm 4mm;font:12px monospace;color:#000}header{text-align:center}div{display:flex;justify-content:space-between;margin:5px 0}hr{border:0;border-top:1px dashed #000}.total{font-size:16px}.barcode{display:block;width:100%;height:55px;object-fit:fill;margin:12px 0 2px}</style><header>${logo}<p>${receipt.kind==="return"?"RÜCKGABEBON":"KASSENBON"}</p></header><p>${receipt.date} · Bon ${receipt.number}</p><hr>${lines}<hr><div class="total"><b>SUMME</b><b>${money(receipt.total)}</b></div><div><span>Zahlung</span><span>${receipt.payment}</span></div><hr>${barcodeImage?`<img class="barcode" src="${barcodeImage}">`:""}<p style="text-align:center">${receipt.barcode}<br><br>Barcode scannen, um den Bon digital zu öffnen.</p>`;const url=URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download=`Kassenbon-${receipt.number}.html`;a.click();URL.revokeObjectURL(url);setNotice("Bon wurde gespeichert")};
 
 
@@ -759,38 +793,63 @@ export default function Home(){
     </header>
 
     {customerLiveError&&<div className="customer-live-error">{customerLiveError}</div>}
-    {!remoteCustomerData&&customerLiveConnected?<section className="customer-welcome">
-      <div className="customer-welcome-icon">⌛</div>
-      <h1>Warte auf die Kasse</h1>
-      <p>Auf dem Kassen-Gerät einen Laden öffnen. Die Artikel erscheinen danach automatisch hier.</p>
-    </section>:customerViewData.status==="idle"?<section className="customer-welcome">
-      <div className="customer-welcome-icon">✓</div>
-      <h1>Willkommen!</h1>
-      <p>Die Kasse ist live verbunden.</p>
-    </section>:<div className="customer-display-content">
-      <section className="customer-items-panel">
-        <div className="customer-panel-title"><span>{customerViewData.status==="paid"?"Ihr Einkauf":"Aktueller Einkauf"}</span><b>{customerViewData.items.reduce((sum,item)=>sum+Math.max(0,item.quantity),0)} Artikel</b></div>
-        <div className="customer-items-list">
-          {customerViewData.items.map(item=><article key={item.id}>
-            <div className="customer-item-qty">{item.quantity}×</div>
-            <div className="customer-item-info"><strong>{item.name}</strong><small>{money(item.unitPrice)}{item.unit?" · "+item.unit:""}</small></div>
-            <div className="customer-item-total">{money(item.total)}</div>
-          </article>)}
-        </div>
+
+    <div className="customer-5050-layout">
+      <section className="customer-purchase-half">
+        {!remoteCustomerData&&customerLiveConnected?<div className="customer-half-welcome">
+          <div className="customer-welcome-icon">⌛</div>
+          <h1>Warte auf die Kasse</h1>
+          <p>Der Einkauf erscheint hier automatisch.</p>
+        </div>:customerViewData.status==="idle"?<div className="customer-half-welcome">
+          <div className="customer-welcome-icon">✓</div>
+          <h1>Willkommen!</h1>
+          <p>Der nächste Einkauf wird live angezeigt.</p>
+        </div>:<>
+          <section className="customer-items-panel customer-items-panel-half">
+            <div className="customer-panel-title"><span>{customerViewData.status==="paid"?"Ihr Einkauf":"Aktueller Einkauf"}</span><b>{customerViewData.items.reduce((sum,item)=>sum+Math.max(0,item.quantity),0)} Artikel</b></div>
+            <div className="customer-items-list">
+              {customerViewData.items.map(item=><article key={item.id}>
+                <div className="customer-item-qty">{item.quantity}×</div>
+                <div className="customer-item-info"><strong>{item.name}</strong><small>{money(item.unitPrice)}{item.unit?" · "+item.unit:""}</small></div>
+                <div className="customer-item-total">{money(item.total)}</div>
+              </article>)}
+            </div>
+          </section>
+
+          <aside className={"customer-total-panel customer-total-panel-half "+customerViewData.status}>
+            {customerViewData.status==="paid"&&<div className="customer-paid-badge"><span>✓</span><strong>Vielen Dank!</strong><small>{customerViewData.receiptNumber?"Bon "+customerViewData.receiptNumber:"Zahlung abgeschlossen"}</small></div>}
+            {customerViewData.status==="payment"&&<div className="customer-payment-badge"><span>{customerViewData.payment==="Karte"?"▣":"€"}</span><strong>{customerViewData.payment==="Karte"?"Kartenzahlung":"Barzahlung"}</strong></div>}
+            <div className="customer-total-main"><small>{customerViewData.status==="paid"?"Bezahlt":"Zu zahlen"}</small><strong>{money(customerViewData.total)}</strong></div>
+            {customerViewData.payment==="Bar"&&(customerViewData.status==="payment"||customerViewData.status==="paid")&&<div className="customer-cash-grid">
+              <div><small>Gegeben</small><strong>{money(Number(customerViewData.given||0))}</strong></div>
+              <div className="change"><small>Rückgeld</small><strong>{money(Number(customerViewData.change||0))}</strong></div>
+            </div>}
+          </aside>
+        </>}
       </section>
 
-      <aside className={"customer-total-panel "+customerViewData.status}>
-        {customerViewData.status==="paid"&&<div className="customer-paid-badge"><span>✓</span><strong>Vielen Dank!</strong><small>{customerViewData.receiptNumber?"Bon "+customerViewData.receiptNumber:"Zahlung abgeschlossen"}</small></div>}
-        {customerViewData.status==="payment"&&<div className="customer-payment-badge"><span>{customerViewData.payment==="Karte"?"▣":"€"}</span><strong>{customerViewData.payment==="Karte"?"Kartenzahlung":"Barzahlung"}</strong></div>}
-        <div className="customer-total-main"><small>{customerViewData.status==="paid"?"Bezahlt":"Zu zahlen"}</small><strong>{money(customerViewData.total)}</strong></div>
-        {customerViewData.payment==="Bar"&&(customerViewData.status==="payment"||customerViewData.status==="paid")&&<div className="customer-cash-grid">
-          <div><small>Gegeben</small><strong>{money(Number(customerViewData.given||0))}</strong></div>
-          <div className="change"><small>Rückgeld</small><strong>{money(Number(customerViewData.change||0))}</strong></div>
+      <aside className="customer-ad-half">
+        <div className="customer-ad-label">WERBUNG</div>
+        {customerAdSlide?.kind==="video"?<div className="customer-ad-video-wrap">
+          {youtubeEmbedUrl(customerAdSlide.url)?<iframe key={customerAdSlide.id} src={youtubeEmbedUrl(customerAdSlide.url)} title="Werbevideo" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen/>:<video key={customerAdSlide.id} src={customerAdSlide.url} autoPlay muted loop playsInline/>}
+        </div>:customerAdSlide?.kind==="product"?<div className="customer-product-ad">
+          <div className="customer-product-ad-media">
+            {customerAdSlide.image?<img src={customerAdSlide.image} alt={customerAdSlide.name}/>:<span>{customerAdSlide.icon||"🛍️"}</span>}
+          </div>
+          <div className="customer-product-ad-copy">
+            <small>JETZT ERHÄLTLICH</small>
+            <h2>{customerAdSlide.name}</h2>
+            <strong>{money(customerAdSlide.price)}</strong>
+            <p>Entdecken Sie weitere Produkte direkt bei uns.</p>
+          </div>
+        </div>:<div className="customer-ad-empty">
+          <div className="customer-ad-empty-mark">★</div>
+          <h2>{settings.storeName||"Kassenspiel"}</h2>
+          <p>Hier können Produktwerbung und Videos automatisch angezeigt werden.</p>
         </div>}
-        {customerViewData.status==="shopping"&&<p className="customer-scan-message">Artikel werden live von der Kasse übertragen.</p>}
-        {customerViewData.status==="paid"&&<p className="customer-thanks">Vielen Dank für Ihren Einkauf.</p>}
+        {customerAdSlides.length>1&&<div className="customer-ad-dots">{customerAdSlides.slice(0,12).map((slide,index)=><i key={slide.id} className={index===customerAdIndex%customerAdSlides.length?"active":""}/>)}</div>}
       </aside>
-    </div>}
+    </div>
   </main>;
 
   if(!storeType)return <main className="store-select-page"><section className="store-select-card"><div className="login-brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Wähle dein Geschäft</small></div></div><span className="modal-kicker">SPIEL STARTEN</span><h1>Welche Kasse möchtest du öffnen?</h1><p>Jeder Laden hat ein eigenes Sortiment. „Alle“ enthält alle Produkte gemeinsam.</p><button className="store-live-customer-button" onClick={openCustomerDisplay}>📺 Kundenansicht auf diesem Gerät</button><small className="store-live-customer-help">Mit demselben Konto auf einem zweiten Handy anmelden und hier öffnen. Die Kasse auf dem anderen Gerät wird live angezeigt.</small><div className="store-choice-grid">{availableStoreOptions.map(option=>{const isEvent=option.type==="Event";const count=isEvent?eventScanHistory.length:option.type==="Alle"?allProducts.length:allProducts.filter(p=>p.storeType===option.type).length;return <button key={option.type} onClick={()=>{setStoreType(option.type);setCategory("Alle");setNotice(`${option.type} geöffnet`)}}><span>{option.icon}</span><strong>{option.type}</strong><small>{option.description}<br/><b>{count} {isEvent?"Tickets":"Produkte"}</b></small></button>})}{canCreateCustomStore&&<button className="create-store-choice" onClick={async()=>{const name=window.prompt("Wie soll der neue Laden heißen?","")?.trim();if(!name)return;if(allStoreOptions.some(s=>s.type.toLowerCase()===name.toLowerCase())){setNotice("Diesen Laden gibt es bereits");return}try{if(currentAuthUser?.role!=="superadmin"){const result=await companyAdminSync("add_company_store",{name});applyAuthPayload(result);try{const permissions=await companyAdminSync("get_permissions");if(Array.isArray(permissions.companies))setAuthCompanies(permissions.companies)}catch{}}const next={type:name,icon:"＋",description:"Eigener Laden · startet mit 0 Produkten"};setCustomStores(current=>[...current,next]);setStoreType(name);setCategory("Alle");setNotice(`${name} erstellt · 0 Produkte`)}catch(error){setNotice(error instanceof Error?error.message:"Laden konnte nicht erstellt werden")}}}><span>＋</span><strong>Neuen Laden erstellen</strong><small>Eigener Laden · startet mit 0 Produkten</small></button>}</div><button className="store-logout" onClick={logout}>Zurück zur Anmeldung</button></section></main>;
@@ -845,7 +904,7 @@ export default function Home(){
 
     {showPhotoCamera&&<div className="modal-backdrop product-camera-backdrop"><section className="product-camera-modal"><button className="modal-close" onClick={stopProductCamera}>×</button><span className="modal-kicker">PRODUKTFOTO</span><h2>Produkt fotografieren</h2><p>Halte das Produkt mittig vor die Kamera und drücke den Auslöser.</p>{photoCameraError?<p className="scanner-error">{photoCameraError}</p>:<div className="product-camera-view"><video ref={productVideoRef} playsInline muted/><div className="photo-guide"/></div>}<div className="product-camera-actions"><button type="button" className="secondary" onClick={stopProductCamera}>Abbrechen</button><button type="button" className="shutter-button" disabled={!!photoCameraError} onClick={captureProductPhoto}><span/> Foto aufnehmen</button></div></section></div>}
 
-    {showSettings&&<div className="modal-backdrop"><section className="form-modal settings-modal"><button className="modal-close" onClick={()=>setShowSettings(false)}>×</button><span className="modal-kicker">BON-DESIGN</span><h2>Laden & Logo einrichten</h2><p>Das Logo wird automatisch schwarz-weiß und mittig auf dem Bon platziert.</p><label className="settings-name">Ladenname<input value={storeDraft} onChange={e=>setStoreDraft(e.target.value)} placeholder="Mein Laden"/></label><label className="logo-upload"><input type="file" accept="image/*" onChange={e=>loadLogo(e.target.files?.[0])}/>{logoDraft?<img src={logoDraft} alt="Logo-Vorschau"/>:<><span>⬆</span><strong>Logo hochladen</strong><small>PNG oder JPG auswählen</small></>}</label>{logoDraft&&<button className="remove-logo" onClick={()=>setLogoDraft("")}>Logo entfernen – Ladenname verwenden</button>}<button className="save-form" onClick={saveSettings}>Bon-Design speichern</button></section></div>}
+    {showSettings&&<div className="modal-backdrop"><section className="form-modal settings-modal"><button className="modal-close" onClick={()=>setShowSettings(false)}>×</button><span className="modal-kicker">BON-DESIGN</span><h2>Laden & Logo einrichten</h2><p>Das Logo wird automatisch schwarz-weiß und mittig auf dem Bon platziert.</p><label className="settings-name">Ladenname<input value={storeDraft} onChange={e=>setStoreDraft(e.target.value)} placeholder="Mein Laden"/></label><label className="settings-ad-videos">Werbevideos für Kundenanzeige <small>Je eine URL pro Zeile. YouTube sowie direkte MP4/WebM-Links.</small><textarea value={adVideosDraft} onChange={e=>setAdVideosDraft(e.target.value)} placeholder={"https://youtu.be/...\nhttps://.../werbung.mp4"}/></label><label className="logo-upload"><input type="file" accept="image/*" onChange={e=>loadLogo(e.target.files?.[0])}/>{logoDraft?<img src={logoDraft} alt="Logo-Vorschau"/>:<><span>⬆</span><strong>Logo hochladen</strong><small>PNG oder JPG auswählen</small></>}</label>{logoDraft&&<button className="remove-logo" onClick={()=>setLogoDraft("")}>Logo entfernen – Ladenname verwenden</button>}<button className="save-form" onClick={saveSettings}>Bon-Design speichern</button></section></div>}
 
     {showHistory&&<div className="modal-backdrop history-backdrop"><section className="history-modal"><div className="history-head"><div><span className="modal-kicker">KAUFARCHIV</span><h2>Alle Käufe und Bons</h2><p>Mit Datum und Uhrzeit gespeichert. Jeder Bon kann erneut geöffnet, geändert oder gedruckt werden.</p></div><div className="history-head-actions"><button onClick={()=>openPrintManager()}>▤ Bons zum Drucken auswählen</button><button onClick={()=>setShowHistory(false)}>×</button></div></div><div className="history-list">{receiptHistory.length===0?<div className="history-empty">Noch keine Käufe gespeichert.</div>:receiptHistory.map(record=><article key={record.id} className={record.kind==="return"?"return-record":""}><div className="history-type"><span>{record.kind==="return"?"↩":"✓"}</span><div><strong>{record.kind==="return"?"Rückgabe":"Verkauf"} · Bon {record.number}</strong><small>{record.date} · {record.storeType}</small></div></div><div className="history-total">{money(record.total)}</div><div className="history-actions"><button onClick={()=>{setReceipt(record);setShowHistory(false)}}>Bon ansehen</button><button onClick={()=>openPrintManager(record.id)}>Drucken</button><button onClick={()=>setEditingReceipt(structuredClone(record))}>Verändern</button>{record.kind==="sale"&&<button className="return-button" onClick={()=>{createReturn(record);setShowHistory(false)}}>Rückgabe</button>}</div></article>)}</div></section></div>}
 
