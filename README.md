@@ -187,3 +187,18 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - In den Einstellungen können zusätzlich YouTube- oder direkte MP4/WebM-URLs hinterlegt werden.
 - Videos und Produktwerbung wechseln automatisch.
 - Der normale Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Personalisierte Werbung pro Konto
+- Werbeeinstellungen sind jetzt an das einzelne Benutzerkonto gebunden.
+- Firmen-Admin, Mitarbeiter und andere Konten können unterschiedliche Werbemedien verwenden.
+- Gemeinsame Firmenprodukte/Kassendaten bleiben weiterhin gemeinsam.
+- In den Einstellungen gibt es „Persönliche Kundenwerbung“.
+- Eigene Bilder und Videos können direkt hochgeladen werden.
+- Unterstützt: PNG, JPG, WebP, GIF, MP4, WebM und MOV bis 50 MB pro Datei.
+- Bis zu 30 eigene Werbemedien pro Konto.
+- Der Schalter „Eigene Verkaufsprodukte automatisch bewerben“ entscheidet pro Konto, ob Produkte aus dem Sortiment automatisch in der rechten Werbehälfte erscheinen.
+- Hochgeladene Werbemedien werden in Supabase Storage gespeichert; im Konto werden nur kleine URLs/Metadaten gespeichert.
+- Werbemedien können einzeln wieder gelöscht werden.
+- Kundenanzeige bleibt 50/50: links Einkauf/Zahlung, rechts persönliche Werbung.
+- Produkt-Barcode-Scanner wurde nicht verändert.

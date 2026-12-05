@@ -407,3 +407,25 @@
   .customer-purchase-half{border-right:0;border-bottom:1px solid #d5e0e7;min-height:58vh}
   .customer-ad-half{min-height:48vh}
 }
+
+
+/* ===== PERSONALISED ADS PER ACCOUNT ===== */
+.personal-ad-settings{margin-top:16px;padding:15px;border:1px solid #dce5eb;border-radius:14px;background:#f8fafb}
+.personal-ad-settings-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start}
+.personal-ad-settings-head h3{margin:4px 0;font-size:18px;color:#18324a}
+.personal-ad-settings-head p{margin:0;color:#778a9a;font-size:12px}
+.personal-ad-toggle{display:flex!important;flex-direction:row!important;align-items:center;gap:8px!important;padding:9px 10px;border:1px solid #d9e5e0;border-radius:10px;background:#edf9f4;color:#166548!important;font-size:11px!important;font-weight:850!important;max-width:230px}
+.personal-ad-toggle input{width:17px;height:17px;margin:0}
+.personal-ad-upload{margin-top:12px;border:1.5px dashed #9ecab9;border-radius:12px;min-height:92px;background:#fff;display:flex!important;flex-direction:column!important;align-items:center;justify-content:center;gap:3px!important;text-align:center;cursor:pointer;color:#28566d!important}
+.personal-ad-upload input{display:none}.personal-ad-upload>span{font-size:25px;color:#119b69}.personal-ad-upload strong{font-size:13px}.personal-ad-upload small{font-size:10px;color:#82929f}.personal-ad-upload.loading{opacity:.65;pointer-events:none}
+.personal-ad-error{background:#fff0ee;color:#aa3e34;padding:8px 10px;border-radius:8px;font-size:11px;font-weight:750}
+.personal-ad-media-list{display:grid;gap:7px;margin-top:12px;max-height:300px;overflow:auto}
+.personal-ad-media-list article{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:9px;padding:7px;border:1px solid #e0e8ed;border-radius:10px;background:#fff}
+.personal-ad-media-list img,.personal-ad-media-list video{width:58px;height:48px;object-fit:cover;border-radius:7px;background:#e8edf0}
+.personal-ad-media-list strong{display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.personal-ad-media-list small{display:block;font-size:9px;color:#82919e;margin-top:2px}
+.personal-ad-media-list button{border:0;background:#fff0f1;color:#b83843;border-radius:8px;padding:7px 8px;font-size:10px;font-weight:850}
+.personal-ad-empty{margin-top:10px;padding:12px;border-radius:9px;background:#eef3f6;color:#788b99;font-size:11px;text-align:center}
+.customer-image-ad{width:100%;height:100%;position:relative;background:#0d1d2a;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.customer-image-ad img{width:100%;height:100%;object-fit:cover}
+.customer-image-ad-caption{position:absolute;left:22px;right:22px;bottom:22px;padding:13px 15px;border-radius:12px;background:rgba(5,18,28,.62);backdrop-filter:blur(8px);color:#fff;font-size:17px;font-weight:850;text-align:center}
+@media(max-width:700px){.personal-ad-settings-head{grid-template-columns:1fr}.personal-ad-toggle{max-width:none}}
