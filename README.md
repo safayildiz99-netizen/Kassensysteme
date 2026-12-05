@@ -222,3 +222,23 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Der erzeugte Produktbarcode wird bereits im Artikel-Dialog als Grafik angezeigt.
 - Ein gescannter echter Produktbarcode kann weiterhin übernommen werden.
 - Neuer Laden-Typ „Restaurant“ / Gastro ist verfügbar und kann wie andere Läden von Firmen freigegeben werden.
+
+
+## Update – Restaurant Ultra + Rechte-Fix
+- Firmenrechte: eigene, selbst erstellte Läden bleiben beim Bearbeiten der Rechte sichtbar und werden nicht mehr versehentlich entfernt.
+- Restaurant wird bestehenden Firmen nicht automatisch freigeschaltet. Es erscheint nur, wenn der Groß-Admin es ausdrücklich erlaubt.
+- Der Restaurant-Endpunkt prüft die Freigabe zusätzlich serverseitig.
+- Weihnachtsbazar 7G2 ist serverseitig wieder ausschließlich für „Weihnachtsbazar 7G2“ freigegeben.
+- Restaurant hat einen eigenen Live-Tischplan.
+- Manuelle Raumplanung: Raumgröße ändern, Tische, Küche, Theke und Eingang hinzufügen, frei verschieben und skalieren.
+- Tische: Nummer/Name, rund oder rechteckig, Essen & Getränke / nur Getränke / nur Essen.
+- Raumscan-Assistent (Beta): Kamera + mehrere Scanpunkte + Geräteausrichtung; daraus wird ein bearbeitbarer Raumplan-Vorschlag erzeugt.
+- Live-Tischbestellungen über Supabase zwischen mehreren Konten/Geräten.
+- Neue Bestellungen zeigen am betroffenen Tisch ein rotes „1“-Badge.
+- Öffnet ein Mitarbeiter den Tisch, wird die Bestellung für diesen Mitarbeiter als gesehen markiert; für andere Mitarbeiter bleibt deren eigener Ungelesen-Status bestehen.
+- Bestellstatus: Neu → In Arbeit → Fertig; zusätzlich Storno.
+- Menüartikel können direkt im Restaurant angelegt werden.
+- Tischabrechnung Bar/Karte; Kartenzahlung respektiert die pro-Laden-Adminregel.
+- Bei Barzahlung werden Gegeben/Rückgeld berechnet.
+- Bezahlte Restaurant-Tische erzeugen einen normalen Kassenbon und fließen in Umsatz/Vorgänge ein.
+- Der bestehende Produkt-Barcode-Scanner wurde nicht verändert.
