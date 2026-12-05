@@ -429,3 +429,22 @@
 .customer-image-ad img{width:100%;height:100%;object-fit:cover}
 .customer-image-ad-caption{position:absolute;left:22px;right:22px;bottom:22px;padding:13px 15px;border-radius:12px;background:rgba(5,18,28,.62);backdrop-filter:blur(8px);color:#fff;font-size:17px;font-weight:850;text-align:center}
 @media(max-width:700px){.personal-ad-settings-head{grid-template-columns:1fr}.personal-ad-toggle{max-width:none}}
+
+
+/* ===== LADEN-REGELN / BON QR / RESTAURANT ===== */
+.store-rules-modal{width:min(920px,94vw);max-height:90vh;overflow:auto;background:#fff;border-radius:20px;padding:24px;position:relative;box-shadow:0 24px 70px rgba(11,31,48,.25)}
+.store-rule-company{display:flex;flex-direction:column;gap:6px;margin:14px 0;font-weight:850;color:#53697c}.store-rule-company select{padding:10px 12px;border:1px solid #d5e0e8;border-radius:10px;background:#fff;font:inherit}
+.store-rule-company-static{margin:14px 0;padding:12px 14px;border:1px solid #dce5eb;border-radius:12px;background:#f8fafb}.store-rule-company-static small{display:block;color:#7a8c9b}.store-rule-company-static strong{display:block;margin-top:3px}
+.store-rule-list{display:grid;gap:10px;margin:14px 0}
+.store-rule-list article{border:1px solid #dce5eb;border-radius:14px;padding:13px;background:#fafcfd}
+.store-rule-title{display:flex;align-items:center;gap:10px}.store-rule-title>span{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;background:#edf3f6;font-size:21px}.store-rule-title strong{display:block}.store-rule-title small{display:block;color:#7b8d9b;margin-top:2px}
+.store-rule-toggles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:11px}
+.store-rule-toggles label{display:flex;align-items:center;gap:7px;padding:9px;border:1px solid #e0e7ec;border-radius:9px;background:#fff;font-size:12px;font-weight:750}.store-rule-toggles input{width:16px;height:16px}
+.store-rule-notice{padding:9px 11px;border-radius:9px;background:#eef8f3;color:#147050;font-weight:750}
+.card-payment-disabled{display:flex;align-items:center;gap:9px;padding:11px 13px;border:1px dashed #d1dce4;border-radius:11px;background:#f4f6f7;color:#788897}.card-payment-disabled span{font-size:21px}.card-payment-disabled strong{display:block;color:#546879}.card-payment-disabled small{display:block;font-size:10px}
+.receipt-code-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(76px,.7fr);gap:8px;align-items:center;margin:8px 0}
+.receipt-qr{text-align:center}.receipt-qr canvas{display:block;width:74px!important;height:74px!important;max-width:100%;margin:0 auto}.receipt-qr small,.receipt-barcode small{display:block;margin-top:3px;font-size:8px;word-break:break-all}
+.product-barcode-preview{margin:10px 0;padding:12px;border:1px solid #dce5eb;border-radius:12px;background:#fff;text-align:center}.product-barcode-preview canvas{display:block;max-width:100%;height:auto!important;margin:0 auto}.product-barcode-preview small{display:block;color:#718497;margin-top:5px}
+.receipt-scanner-modal{width:min(620px,94vw);background:#fff;border-radius:18px;padding:22px;position:relative}.receipt-camera-view{margin-top:14px}
+.store-choice-grid button small em{font-style:normal;color:#5f7485;font-size:10px}
+@media(max-width:720px){.store-rule-toggles{grid-template-columns:1fr}.receipt-code-grid{grid-template-columns:1fr}.receipt-qr canvas{width:92px!important;height:92px!important}}

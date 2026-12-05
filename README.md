@@ -210,3 +210,15 @@ wie die normale Kontoverwaltung. Scannerlogik wurde dabei nicht geändert.
 - Solange noch kein Laden aus der Live-Kasse übertragen wurde, erscheint keine fremde Standardproduktwerbung.
 - Persönliche Bilder/Videos pro Konto bleiben unverändert.
 - Produkt-Barcode-Scanner unverändert.
+
+
+## Update – Laden-Regeln, Bon QR, Produktbarcodes & Restaurant
+- Admin kann pro Firma und Laden Kartenzahlung separat erlauben oder deaktivieren.
+- Admin kann pro Laden steuern, ob Code-128-Barcode und/oder QR-Code auf dem Bon erscheinen.
+- Bon zeigt Barcode und QR-Code visuell an.
+- Neuer separater „Bon scannen“-Scanner erkennt QR-Code und Code 128 und öffnet den passenden digitalen Bon.
+- Der bestehende Produkt-Barcode-Scanner wurde nicht verändert.
+- Jeder manuell neu erstellte Artikel erhält automatisch einen gültigen, eindeutigen EAN-13-Barcode.
+- Der erzeugte Produktbarcode wird bereits im Artikel-Dialog als Grafik angezeigt.
+- Ein gescannter echter Produktbarcode kann weiterhin übernommen werden.
+- Neuer Laden-Typ „Restaurant“ / Gastro ist verfügbar und kann wie andere Läden von Firmen freigegeben werden.
