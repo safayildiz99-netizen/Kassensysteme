@@ -37,9 +37,13 @@ type TrueRoomScanSession={id:string;pairCode:string;secret:string;deepLink:strin
 type AccountState={customProducts:Product[];priceOverrides:Record<string,number>;coupons:Coupon[];settings:Settings;sales:number;transactions:number;stocks:Record<string,number>;customStores:CustomStore[];receiptHistory:Receipt[];eventScanHistory:EventScanRecord[]};
 type CustomerDisplayItem={id:string;name:string;quantity:number;unit:string;unitPrice:number;total:number};
 type CustomerDisplayPayload={status:"idle"|"shopping"|"payment"|"paid";storeName:string;storeType:string;logo:string;items:CustomerDisplayItem[];total:number;payment:"Bar"|"Karte"|null;given?:number;change?:number;receiptNumber?:string;updatedAt:number};
-type AdMediaItem={id:string;path?:string;url:string;name:string;type:"image"|"video";mime?:string;createdAt:number;store?:string};
-type AdPreferences={autoProducts:boolean;media:AdMediaItem[];updatedAt:number};
-type CustomerAdSlide={kind:"product";id:string;name:string;price:number;image?:string;icon?:string}|{kind:"image";id:string;url:string;name:string}|{kind:"video";id:string;url:string;name?:string};
+type AdMediaItem={id:string;path?:string;url:string;name:string;type:"image"|"video";mime?:string;createdAt:number;store?:string;durationSeconds?:number;playMode?:"duration"|"full";volume?:number;continueAudio?:boolean};
+type BackgroundMusic={id:string;path?:string;url:string;name:string;mime?:string;store?:string;createdAt:number;sourceMediaId?:string};
+type AdPreferences={autoProducts:boolean;media:AdMediaItem[];backgroundMusic:BackgroundMusic|null;musicEnabled:boolean;musicVolume:number;updatedAt:number};
+type CustomerAdSlide=
+  |{kind:"product";id:string;name:string;price:number;image?:string;icon?:string;durationSeconds:number}
+  |{kind:"image";id:string;mediaId:string;url:string;name:string;durationSeconds:number}
+  |{kind:"video";id:string;mediaId:string;url:string;name?:string;durationSeconds:number;playMode:"duration"|"full";volume:number;continueAudio:boolean};
 type NativeBarcodeDetector={detect:(source:HTMLVideoElement|HTMLCanvasElement)=>Promise<Array<{rawValue:string}>>};
 type NativeBarcodeDetectorConstructor=new(options?:{formats?:string[]})=>NativeBarcodeDetector;
 
@@ -189,6 +193,94 @@ async function findProductImageByName(name:string,category:string){
 const DEFAULT_STORE_RULE:StoreRule={cardPayment:true,receiptBarcode:true,receiptQr:true};
 const normalizeStoreRule=(rule?:Partial<StoreRule>|null):StoreRule=>({cardPayment:rule?.cardPayment!==false,receiptBarcode:rule?.receiptBarcode!==false,receiptQr:rule?.receiptQr!==false});
 const money=(v:number)=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(v);
+
+const youtubeVideoId=(url:string)=>{
+  try{
+    const parsed=new URL(url);
+    let id="";
+    if(parsed.hostname.includes("youtu.be"))id=parsed.pathname.split("/").filter(Boolean)[0]||"";
+    else if(parsed.hostname.includes("youtube.com")||parsed.hostname.includes("youtube-nocookie.com")){
+      id=parsed.searchParams.get("v")||"";
+      if(!id&&parsed.pathname.includes("/shorts/"))id=parsed.pathname.split("/shorts/")[1]?.split("/")[0]||"";
+      if(!id&&parsed.pathname.includes("/embed/"))id=parsed.pathname.split("/embed/")[1]?.split("/")[0]||"";
+    }
+    return id;
+  }catch{return ""}
+};
+let youtubeApiPromise:Promise<any>|null=null;
+const loadYoutubeApi=()=>{
+  if(typeof window==="undefined")return Promise.reject(new Error("YouTube ist nur im Browser verfügbar."));
+  const w=window as any;
+  if(w.YT?.Player)return Promise.resolve(w.YT);
+  if(youtubeApiPromise)return youtubeApiPromise;
+  youtubeApiPromise=new Promise((resolve,reject)=>{
+    const previous=w.onYouTubeIframeAPIReady;
+    w.onYouTubeIframeAPIReady=()=>{try{previous?.()}catch{};if(w.YT?.Player)resolve(w.YT);else reject(new Error("YouTube Player konnte nicht geladen werden."))};
+    const existing=document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+    if(!existing){
+      const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.onerror=()=>reject(new Error("YouTube Player konnte nicht geladen werden."));document.head.appendChild(script);
+    }
+    window.setTimeout(()=>{if(w.YT?.Player)resolve(w.YT)},2500);
+  });
+  return youtubeApiPromise;
+};
+
+function ManagedYoutubePlayer({url,visible,keepAudio,loopPlayback=false,volume,soundEnabled,onEnded,preview=false}:{url:string;visible:boolean;keepAudio:boolean;loopPlayback?:boolean;volume:number;soundEnabled:boolean;onEnded?:()=>void;preview?:boolean}){
+  const hostRef=useRef<HTMLDivElement|null>(null),playerRef=useRef<any>(null),endedRef=useRef(onEnded);
+  const id=youtubeVideoId(url);
+  useEffect(()=>{endedRef.current=onEnded},[onEnded]);
+  useEffect(()=>{
+    if(!id||!hostRef.current)return;
+    let cancelled=false;
+    void loadYoutubeApi().then((YT:any)=>{
+      if(cancelled||!hostRef.current)return;
+      try{
+        playerRef.current=new YT.Player(hostRef.current,{
+          videoId:id,
+          playerVars:{autoplay:preview?0:1,controls:preview?1:0,playsinline:1,rel:0,modestbranding:1,loop:(keepAudio||loopPlayback)?1:0,playlist:(keepAudio||loopPlayback)?id:undefined},
+          events:{
+            onReady:(event:any)=>{
+              try{event.target.setVolume(Math.round(Math.max(0,Math.min(1,volume))*100));if(soundEnabled)event.target.unMute();else event.target.mute();if(!preview)event.target.playVideo()}catch{}
+            },
+            onStateChange:(event:any)=>{
+              if(event.data===0){
+                if(keepAudio||loopPlayback){try{event.target.seekTo(0);event.target.playVideo()}catch{}}
+                else endedRef.current?.();
+              }
+            }
+          }
+        });
+      }catch{}
+    }).catch(()=>{});
+    return()=>{cancelled=true;try{playerRef.current?.destroy?.()}catch{}playerRef.current=null};
+  },[id,preview,loopPlayback]);
+  useEffect(()=>{
+    const player=playerRef.current;if(!player)return;
+    try{
+      player.setVolume(Math.round(Math.max(0,Math.min(1,volume))*100));
+      if(soundEnabled)player.unMute();else player.mute();
+      if(preview)return;
+      if(visible||keepAudio)player.playVideo();else player.pauseVideo();
+    }catch{}
+  },[visible,keepAudio,volume,soundEnabled,preview]);
+  return <div className={`managed-youtube-player ${visible?"visible":"audio-only"} ${preview?"preview":""}`}><div ref={hostRef}/></div>;
+}
+
+function ManagedDirectVideo({url,visible,keepAudio,loopPlayback=false,volume,soundEnabled,onEnded,preview=false}:{url:string;visible:boolean;keepAudio:boolean;loopPlayback?:boolean;volume:number;soundEnabled:boolean;onEnded?:()=>void;preview?:boolean}){
+  const ref=useRef<HTMLVideoElement|null>(null);
+  useEffect(()=>{const video=ref.current;if(!video)return;video.volume=Math.max(0,Math.min(1,volume));video.muted=!soundEnabled&&!preview;if(!preview&&(visible||keepAudio))void video.play().catch(()=>{});else if(!preview&&!visible&&!keepAudio)video.pause()},[visible,keepAudio,volume,soundEnabled,preview,url]);
+  return <video ref={ref} className={`managed-direct-video ${visible?"visible":"audio-only"} ${preview?"preview":""}`} src={url} autoPlay={!preview} muted={!soundEnabled&&!preview} loop={keepAudio||loopPlayback} playsInline controls={preview} preload="metadata" onEnded={()=>{if(!keepAudio&&!loopPlayback)onEnded?.()}}/>;
+}
+
+function BackgroundAudioPlayer({music,enabled,volume,soundEnabled}:{music:BackgroundMusic|null;enabled:boolean;volume:number;soundEnabled:boolean}){
+  const audioRef=useRef<HTMLAudioElement|null>(null);
+  useEffect(()=>{const audio=audioRef.current;if(!audio)return;audio.volume=Math.max(0,Math.min(1,volume));audio.muted=!soundEnabled;if(enabled&&soundEnabled)void audio.play().catch(()=>{});else if(!enabled)audio.pause()},[enabled,volume,soundEnabled,music?.url]);
+  if(!music||!enabled)return null;
+  if(youtubeVideoId(music.url))return <ManagedYoutubePlayer url={music.url} visible={false} keepAudio loopPlayback volume={volume} soundEnabled={soundEnabled}/>;
+  if(String(music.mime||"").startsWith("video/")||/\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(music.url))return <ManagedDirectVideo url={music.url} visible={false} keepAudio loopPlayback volume={volume} soundEnabled={soundEnabled}/>;
+  return <audio ref={audioRef} src={music.url} autoPlay loop className="customer-background-audio"/>;
+}
+
 const measureData=(unit:string)=>{const match=unit.trim().match(/^(\d+(?:[,.]\d+)?)\s*(kg|g|ml|l|liter|mm|cm|m)$/i);if(!match)return null;const amount=Number(match[1].replace(",",".")),name=match[2].toLowerCase();const factors:Record<string,number>={g:1,kg:1000,ml:1,l:1000,liter:1000,mm:1,cm:10,m:1000};const group=name==="g"||name==="kg"?"weight":name==="ml"||name==="l"||name==="liter"?"volume":"length";return{amount,unit:name==="liter"?"L":name,factor:factors[name],group}};
 const measureUnits=(group?:string)=>group==="weight"?["g","kg"]:group==="volume"?["ml","L"]:group==="length"?["mm","cm","m"]:[];
 const barcodeCandidates=(video:HTMLVideoElement)=>{const source=document.createElement("canvas");source.width=video.videoWidth;source.height=video.videoHeight;const sourceCtx=source.getContext("2d");if(!sourceCtx)return[];sourceCtx.drawImage(video,0,0);const crop=document.createElement("canvas"),sw=Math.round(source.width*.88),sh=Math.round(source.height*.58);crop.width=Math.max(1,sw);crop.height=Math.max(1,sh);crop.getContext("2d")?.drawImage(source,(source.width-sw)/2,(source.height-sh)/2,sw,sh,0,0,sw,sh);const enhanced=document.createElement("canvas");enhanced.width=crop.width;enhanced.height=crop.height;const enhancedCtx=enhanced.getContext("2d");if(enhancedCtx){enhancedCtx.filter="grayscale(1) contrast(2.5) brightness(1.08)";enhancedCtx.drawImage(crop,0,0)}const results=[source,crop,enhanced];for(const angle of[-12,-7,7,12]){const rotated=document.createElement("canvas");rotated.width=enhanced.width;rotated.height=enhanced.height;const ctx=rotated.getContext("2d");if(!ctx)continue;ctx.fillStyle="#fff";ctx.fillRect(0,0,rotated.width,rotated.height);ctx.translate(rotated.width/2,rotated.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(enhanced,-enhanced.width/2,-enhanced.height/2);results.push(rotated)}return results};
@@ -250,9 +342,9 @@ export default function Home(){
   const [showCustomerMode,setShowCustomerMode]=useState(false);
   const [remoteCustomerData,setRemoteCustomerData]=useState<CustomerDisplayPayload|null>(null),[customerLiveConnected,setCustomerLiveConnected]=useState(false),[customerLiveError,setCustomerLiveError]=useState("");
   const [showProduct,setShowProduct]=useState(false),[productError,setProductError]=useState(""),[autoImageLoading,setAutoImageLoading]=useState(false),[showSettings,setShowSettings]=useState(false),[logoDraft,setLogoDraft]=useState(""),[storeDraft,setStoreDraft]=useState("Mein Supermarkt");
-  const [customerAdIndex,setCustomerAdIndex]=useState(0);
-  const [adPreferences,setAdPreferences]=useState<AdPreferences>({autoProducts:true,media:[],updatedAt:0}),[adMediaLoading,setAdMediaLoading]=useState(false),[adMediaError,setAdMediaError]=useState("");
-  const [showAdManager,setShowAdManager]=useState(false),[adUrlDraft,setAdUrlDraft]=useState(""),[adUrlName,setAdUrlName]=useState(""),[adTargetStore,setAdTargetStore]=useState("Alle");
+  const [customerAdIndex,setCustomerAdIndex]=useState(0),[adSoundEnabled,setAdSoundEnabled]=useState(false);
+  const [adPreferences,setAdPreferences]=useState<AdPreferences>({autoProducts:true,media:[],backgroundMusic:null,musicEnabled:false,musicVolume:.55,updatedAt:0}),[adMediaLoading,setAdMediaLoading]=useState(false),[adMediaError,setAdMediaError]=useState("");
+  const [showAdManager,setShowAdManager]=useState(false),[adUrlDraft,setAdUrlDraft]=useState(""),[adUrlName,setAdUrlName]=useState(""),[adTargetStore,setAdTargetStore]=useState("Alle"),[adMusicStore,setAdMusicStore]=useState("Alle");
   const [receiptHistory,setReceiptHistory]=useState<Receipt[]>([]),[showHistory,setShowHistory]=useState(false),[editingReceipt,setEditingReceipt]=useState<Receipt|null>(null);
   const [customerReceiptQr,setCustomerReceiptQr]=useState<{receipt:Receipt;url:string;token:string}|null>(null),[customerReceiptQrLoading,setCustomerReceiptQrLoading]=useState(false),[customerReceiptQrError,setCustomerReceiptQrError]=useState("");
   const [showStoreRules,setShowStoreRules]=useState(false),[storeRuleCompanyId,setStoreRuleCompanyId]=useState(""),[storeRuleDraft,setStoreRuleDraft]=useState<Record<string,StoreRule>>({}),[storeRuleNotice,setStoreRuleNotice]=useState("");
@@ -303,7 +395,14 @@ export default function Home(){
   const applyAuthPayload=(result:any)=>{if(Array.isArray(result.companies))setAuthCompanies(result.companies);if(Array.isArray(result.users))setAuthUsers(result.users)};
   const loadAccountState=async(user:AuthUser)=>{setHydrated(false);localAccountSavePendingRef.current=false;let source:AccountState|null=null;let updatedAt=0;try{const remote=await accountSync("load_state");source=remote.state as AccountState|null;updatedAt=Number(remote.updatedAt)||0}catch{}if(!source){source=readLocalAccountState(user.id)||(isLegacyLocalUser(user.id)?readLegacyAccountState():emptyAccountState());try{const saved=await accountSync("save_state",{state:source});updatedAt=Number(saved.updatedAt)||Date.now()}catch{}}lastRemoteStateRef.current=updatedAt;skipNextAccountSaveRef.current=true;applyAccountState(source);try{localStorage.setItem(accountStateKey(user.id),JSON.stringify(source))}catch{}setHydrated(true)};
 
-  const applyAdPreferences=(result:any)=>setAdPreferences({autoProducts:result?.autoProducts!==false,media:Array.isArray(result?.media)?result.media:[],updatedAt:Number(result?.updatedAt)||Date.now()});
+  const applyAdPreferences=(result:any)=>setAdPreferences({
+    autoProducts:result?.autoProducts!==false,
+    media:Array.isArray(result?.media)?result.media:[],
+    backgroundMusic:result?.backgroundMusic&&typeof result.backgroundMusic==="object"?result.backgroundMusic:null,
+    musicEnabled:result?.musicEnabled===true,
+    musicVolume:Number.isFinite(Number(result?.musicVolume))?Math.max(0,Math.min(1,Number(result.musicVolume))):.55,
+    updatedAt:Number(result?.updatedAt)||Date.now()
+  });
   const loadAdPreferences=async()=>{try{setAdMediaLoading(true);setAdMediaError("");const result=await adMediaSync("get");applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Werbung konnte nicht geladen werden")}finally{setAdMediaLoading(false)}};
   const setAutoProductAds=async(value:boolean)=>{try{setAdMediaError("");const result=await adMediaSync("set_auto_products",{autoProducts:value});applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Einstellung konnte nicht gespeichert werden")}};
   const uploadAdMedia=async(files:FileList|null)=>{
@@ -314,7 +413,7 @@ export default function Home(){
     try{
       for(const file of picked){
         const isImage=file.type.startsWith("image/"),isVideo=file.type.startsWith("video/");
-        if(!isImage&&!isVideo)throw new Error(`${file.name}: Nur Bilder oder Videos sind erlaubt.`);
+        if(!isImage&&!isVideo)throw new Error(`${file.name}: Bitte ein Bild oder Video auswählen.`);
         if(file.size>50*1024*1024)throw new Error(`${file.name}: maximal 50 MB.`);
         const prep=await adMediaSync("create_upload",{name:file.name,mime:file.type,size:file.size});
         await uploadAdFileToSignedUrl(prep,file);
@@ -324,10 +423,16 @@ export default function Home(){
     }catch(error){setAdMediaError(error instanceof Error?error.message:"Upload fehlgeschlagen")}finally{setAdMediaLoading(false)}
   };
   const deleteAdMedia=async(id:string)=>{try{setAdMediaLoading(true);setAdMediaError("");const result=await adMediaSync("delete_media",{id});applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Medium konnte nicht gelöscht werden")}finally{setAdMediaLoading(false)}};
-  const openAdManager=()=>{setAdMediaError("");setAdTargetStore(storeType&&storeType!=="Alle"?String(storeType):"Alle");setShowAdManager(true)};
+  const openAdManager=()=>{setAdMediaError("");const target=storeType&&storeType!=="Alle"?String(storeType):"Alle";setAdTargetStore(target);setAdMusicStore(target);setShowAdManager(true)};
   const addAdVideoUrl=async()=>{const url=adUrlDraft.trim();if(!url){setAdMediaError("Bitte einen YouTube- oder Video-Link eingeben.");return}try{setAdMediaLoading(true);setAdMediaError("");const result=await adMediaSync("register_url",{url,name:adUrlName.trim()||"Werbevideo",store:adTargetStore||"Alle"});applyAdPreferences(result);setAdUrlDraft("");setAdUrlName("")}catch(error){setAdMediaError(error instanceof Error?error.message:"Video-Link konnte nicht gespeichert werden")}finally{setAdMediaLoading(false)}};
-  const updateAdMediaStore=async(id:string,store:string)=>{try{setAdMediaLoading(true);setAdMediaError("");const result=await adMediaSync("update_media",{id,store});applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Werbeziel konnte nicht gespeichert werden")}finally{setAdMediaLoading(false)}};
+  const patchAdMediaLocal=(id:string,patch:Partial<AdMediaItem>)=>setAdPreferences(current=>({...current,media:current.media.map(item=>item.id===id?{...item,...patch}:item)}));
+  const saveAdMediaPatch=async(id:string,patch:Partial<Pick<AdMediaItem,"store"|"durationSeconds"|"playMode"|"volume"|"continueAudio"|"name">>)=>{try{setAdMediaLoading(true);setAdMediaError("");const result=await adMediaSync("update_media",{id,...patch});applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Werbeeinstellung konnte nicht gespeichert werden");void loadAdPreferences()}finally{setAdMediaLoading(false)}};
   const moveAdMedia=async(id:string,direction:-1|1)=>{const index=adPreferences.media.findIndex(item=>item.id===id);const nextIndex=index+direction;if(index<0||nextIndex<0||nextIndex>=adPreferences.media.length)return;const next=[...adPreferences.media];[next[index],next[nextIndex]]=[next[nextIndex],next[index]];setAdPreferences(current=>({...current,media:next}));try{setAdMediaLoading(true);const result=await adMediaSync("set_order",{ids:next.map(item=>item.id)});applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Reihenfolge konnte nicht gespeichert werden");void loadAdPreferences()}finally{setAdMediaLoading(false)}};
+  const uploadBackgroundMusic=async(file?:File)=>{if(!file)return;const isAudio=file.type.startsWith("audio/");if(!isAudio){setAdMediaError("Bitte eine MP3-, M4A-, AAC-, WAV- oder OGG-Datei wählen.");return}if(file.size>50*1024*1024){setAdMediaError(`${file.name}: maximal 50 MB.`);return}try{setAdMediaLoading(true);setAdMediaError("");const prep=await adMediaSync("create_upload",{name:file.name,mime:file.type,size:file.size});await uploadAdFileToSignedUrl(prep,file);const result=await adMediaSync("register_music",{path:prep.path,name:file.name,mime:file.type,store:adMusicStore||"Alle"});applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Hintergrundmusik konnte nicht hochgeladen werden")}finally{setAdMediaLoading(false)}};
+  const useVideoAsBackgroundAudio=async(item:AdMediaItem)=>{if(item.type!=="video")return;try{setAdMediaLoading(true);setAdMediaError("");const result=await adMediaSync("set_music_from_media",{id:item.id,store:item.store||"Alle"});applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Video-Ton konnte nicht als Hintergrundton gesetzt werden")}finally{setAdMediaLoading(false)}};
+  const setBackgroundMusicSettings=async(patch:{enabled?:boolean;volume?:number;store?:string})=>{setAdPreferences(current=>({...current,musicEnabled:patch.enabled??current.musicEnabled,musicVolume:patch.volume??current.musicVolume,backgroundMusic:current.backgroundMusic&&patch.store?{...current.backgroundMusic,store:patch.store}:current.backgroundMusic}));try{setAdMediaError("");const result=await adMediaSync("set_music_settings",patch);applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Musikeinstellung konnte nicht gespeichert werden");void loadAdPreferences()}};
+  const deleteBackgroundMusic=async()=>{try{setAdMediaLoading(true);setAdMediaError("");const result=await adMediaSync("delete_music");applyAdPreferences(result)}catch(error){setAdMediaError(error instanceof Error?error.message:"Hintergrundmusik konnte nicht gelöscht werden")}finally{setAdMediaLoading(false)}};
+
 
   useEffect(()=>{if(!loggedIn||!currentAuthUser)return;void loadAdPreferences()},[loggedIn,currentAuthUser?.id]);
 
@@ -350,7 +455,7 @@ export default function Home(){
   const categories=Array.from(new Set(["Alle",...products.map(p=>p.category)]));
   const visibleProducts=useMemo(()=>products.filter(p=>{const q=search.trim().toLowerCase();return(category==="Alle"||p.category===category)&&(!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q))}),[products,category,search]);
   const rawSubtotal=cart.reduce((s,i)=>s+i.price*i.quantity,0),subtotal=Math.max(0,rawSubtotal),tax=subtotal-subtotal/1.19,itemCount=cart.filter(i=>i.price>=0).reduce((s,i)=>s+i.quantity,0),typedPaymentTotal=Number(paymentAmount.replace(",",".")),payableTotal=Number.isFinite(typedPaymentTotal)&&typedPaymentTotal>0?typedPaymentTotal:subtotal,change=Math.max(0,Number(cash.replace(",",".")||0)-payableTotal);
-  const openCustomerDisplay=()=>{setRemoteCustomerData(null);setCustomerLiveError("");setCustomerLiveConnected(false);customerLastPayloadRef.current="";setShowCustomerMode(true);setNotice("Live-Kundenansicht aktiv")};
+  const openCustomerDisplay=()=>{setRemoteCustomerData(null);setCustomerLiveError("");setCustomerLiveConnected(false);customerLastPayloadRef.current="";setAdSoundEnabled(true);setShowCustomerMode(true);setNotice("Live-Kundenansicht aktiv")};
   const customerModePaid=!!customerFinalReceipt&&cart.length===0&&!payment;
   const customerModeSourceItems=customerModePaid?customerFinalReceipt.items:cart;
   const customerModeItems:CustomerDisplayItem[]=customerModeSourceItems.map((item,index)=>({id:String(item.id)+"-"+index,name:item.name,quantity:item.quantity,unit:item.unit,unitPrice:item.price,total:item.price*item.quantity}));
@@ -439,32 +544,25 @@ export default function Home(){
   const customerAdProductSlides:CustomerAdSlide[]=adPreferences.autoProducts?[...customerAdProducts]
     .sort((a,b)=>Number(!!b.image)-Number(!!a.image))
     .slice(0,10)
-    .map(product=>({kind:"product" as const,id:`product-${product.id}`,name:product.name,price:product.price,image:product.image,icon:product.icon})):[];
-  const customerPersonalMediaSlides:CustomerAdSlide[]=adPreferences.media
-    .filter(item=>!item.store||item.store==="Alle"||item.store===customerAdStore)
+    .map(product=>({kind:"product" as const,id:`product-${product.id}`,name:product.name,price:product.price,image:product.image,icon:product.icon,durationSeconds:8})):[];
+  const customerScopedMedia=adPreferences.media.filter(item=>!item.store||item.store==="Alle"||item.store===customerAdStore);
+  const customerPersonalMediaSlides:CustomerAdSlide[]=customerScopedMedia
     .map(item=>item.type==="video"
-      ?({kind:"video" as const,id:`media-${item.id}`,url:item.url,name:item.name})
-      :({kind:"image" as const,id:`media-${item.id}`,url:item.url,name:item.name}));
+      ?({kind:"video" as const,id:`media-${item.id}`,mediaId:item.id,url:item.url,name:item.name,durationSeconds:Math.max(2,Number(item.durationSeconds)||8),playMode:item.playMode==="full"?"full":"duration",volume:Math.max(0,Math.min(1,Number(item.volume??.65))),continueAudio:item.continueAudio===true})
+      :({kind:"image" as const,id:`media-${item.id}`,mediaId:item.id,url:item.url,name:item.name,durationSeconds:Math.max(2,Number(item.durationSeconds)||8)}));
   const customerAdSlides:CustomerAdSlide[]=[...customerPersonalMediaSlides,...customerAdProductSlides];
   const customerAdSlide=customerAdSlides.length?customerAdSlides[customerAdIndex%customerAdSlides.length]:null;
-  const youtubeEmbedUrl=(url:string)=>{
-    try{
-      const parsed=new URL(url);
-      let id="";
-      if(parsed.hostname.includes("youtu.be"))id=parsed.pathname.split("/").filter(Boolean)[0]||"";
-      else if(parsed.hostname.includes("youtube.com")){
-        id=parsed.searchParams.get("v")||"";
-        if(!id&&parsed.pathname.includes("/shorts/"))id=parsed.pathname.split("/shorts/")[1]?.split("/")[0]||"";
-        if(!id&&parsed.pathname.includes("/embed/"))id=parsed.pathname.split("/embed/")[1]?.split("/")[0]||"";
-      }
-      return id?`https://www.youtube.com/embed/${id}?autoplay=1&mute=1&controls=0&loop=1&playlist=${id}&modestbranding=1&rel=0`:"";
-    }catch{return ""}
-  };
+  const persistentAdMedia=customerScopedMedia.find(item=>item.type==="video"&&item.continueAudio===true)||null;
+  const currentPersistentVisible=!!(persistentAdMedia&&customerAdSlide?.kind==="video"&&customerAdSlide.mediaId===persistentAdMedia.id);
+  const customerBackgroundMusic=adPreferences.backgroundMusic&&(!adPreferences.backgroundMusic.store||adPreferences.backgroundMusic.store==="Alle"||adPreferences.backgroundMusic.store===customerAdStore)?adPreferences.backgroundMusic:null;
+  const nextCustomerAd=()=>setCustomerAdIndex(index=>customerAdSlides.length?(index+1)%customerAdSlides.length:0);
   useEffect(()=>{
-    if(!showCustomerMode||customerAdSlides.length<=1)return;
-    const timer=window.setInterval(()=>setCustomerAdIndex(index=>(index+1)%customerAdSlides.length),8000);
-    return()=>window.clearInterval(timer);
-  },[showCustomerMode,customerAdSlides.length]);
+    if(!showCustomerMode||!customerAdSlide||customerAdSlides.length<=1)return;
+    if(customerAdSlide.kind==="video"&&customerAdSlide.playMode==="full"&&!customerAdSlide.continueAudio)return;
+    const duration=Math.max(2,Number(customerAdSlide.durationSeconds)||8)*1000;
+    const timer=window.setTimeout(nextCustomerAd,duration);
+    return()=>window.clearTimeout(timer);
+  },[showCustomerMode,customerAdSlide?.id,customerAdIndex,customerAdSlides.length,adPreferences.updatedAt]);
   useEffect(()=>{setCustomerAdIndex(0)},[customerAdStore,adPreferences.updatedAt,currentAuthUser?.id]);
 
   useEffect(()=>{if(cart.length&&customerFinalReceipt)setCustomerFinalReceipt(null)},[cart.length,customerFinalReceipt]);
@@ -1351,9 +1449,16 @@ export default function Home(){
       </section>
 
       <aside className="customer-ad-half">
-        <div className="customer-ad-label">WERBUNG</div>
-        {customerAdSlide?.kind==="video"?<div className="customer-ad-video-wrap">
-          {youtubeEmbedUrl(customerAdSlide.url)?<iframe key={customerAdSlide.id} src={youtubeEmbedUrl(customerAdSlide.url)} title="Werbevideo" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen/>:<video key={customerAdSlide.id} src={customerAdSlide.url} autoPlay muted loop playsInline/>}
+        <div className="customer-ad-label"><span>WERBUNG</span><button className={adSoundEnabled?"sound-on":"sound-off"} onClick={()=>setAdSoundEnabled(value=>!value)}>{adSoundEnabled?"🔊 Ton an":"🔇 Ton aus"}</button></div>
+
+        <BackgroundAudioPlayer music={customerBackgroundMusic} enabled={adPreferences.musicEnabled} volume={adPreferences.musicVolume} soundEnabled={adSoundEnabled}/>
+
+        {persistentAdMedia&&<div className={`customer-persistent-player ${currentPersistentVisible?"visible":"audio-only"}`}>
+          {youtubeVideoId(persistentAdMedia.url)?<ManagedYoutubePlayer url={persistentAdMedia.url} visible={currentPersistentVisible} keepAudio loopPlayback volume={Math.max(0,Math.min(1,Number(persistentAdMedia.volume??.65)))} soundEnabled={adSoundEnabled}/>:<ManagedDirectVideo url={persistentAdMedia.url} visible={currentPersistentVisible} keepAudio loopPlayback volume={Math.max(0,Math.min(1,Number(persistentAdMedia.volume??.65)))} soundEnabled={adSoundEnabled}/>}
+        </div>}
+
+        {customerAdSlide?.kind==="video"?<div className={`customer-ad-video-wrap ${customerAdSlide.continueAudio?"persistent-scene":""}`}>
+          {customerAdSlide.continueAudio?<div className="persistent-scene-placeholder"><span>▶</span><small>{customerAdSlide.name||"Werbevideo"}</small></div>:youtubeVideoId(customerAdSlide.url)?<ManagedYoutubePlayer key={customerAdSlide.id} url={customerAdSlide.url} visible keepAudio={false} loopPlayback={customerAdSlide.playMode==="duration"||customerAdSlides.length<=1} volume={customerAdSlide.volume} soundEnabled={adSoundEnabled} onEnded={customerAdSlide.playMode==="full"?nextCustomerAd:undefined}/>:<ManagedDirectVideo key={customerAdSlide.id} url={customerAdSlide.url} visible keepAudio={false} loopPlayback={customerAdSlide.playMode==="duration"||customerAdSlides.length<=1} volume={customerAdSlide.volume} soundEnabled={adSoundEnabled} onEnded={customerAdSlide.playMode==="full"?nextCustomerAd:undefined}/>}
         </div>:customerAdSlide?.kind==="image"?<div className="customer-image-ad"><img src={customerAdSlide.url} alt={customerAdSlide.name}/><div className="customer-image-ad-caption">{customerAdSlide.name}</div></div>:customerAdSlide?.kind==="product"?<div className="customer-product-ad">
           <div className="customer-product-ad-media">
             {customerAdSlide.image?<img src={customerAdSlide.image} alt={customerAdSlide.name}/>:<span>{customerAdSlide.icon||"🛍️"}</span>}
@@ -1369,6 +1474,7 @@ export default function Home(){
           <h2>{settings.storeName||"Kassenspiel"}</h2>
           <p>{customerAdStore?"Hier erscheinen nur Werbung und Produkte dieses Ladens.":"Warte auf den geöffneten Laden der Kasse."}</p>
         </div>}
+        {customerAdSlide&&<div className="customer-scene-meta"><span>{customerAdSlide.kind==="video"&&customerAdSlide.continueAudio?"Ton läuft weiter":customerAdSlide.kind==="video"&&customerAdSlide.playMode==="full"?"bis Videoende":`${Math.round(customerAdSlide.durationSeconds)} Sek.`}</span>{customerBackgroundMusic&&adPreferences.musicEnabled&&<span>♪ Hintergrundmusik</span>}</div>}
         {customerAdSlides.length>1&&<div className="customer-ad-dots">{customerAdSlides.slice(0,12).map((slide,index)=><i key={slide.id} className={index===customerAdIndex%customerAdSlides.length?"active":""}/>)}</div>}
       </aside>
     </div>
@@ -1526,11 +1632,11 @@ export default function Home(){
 
     {showPhotoCamera&&<div className="modal-backdrop product-camera-backdrop"><section className="product-camera-modal"><button className="modal-close" onClick={stopProductCamera}>×</button><span className="modal-kicker">PRODUKTFOTO</span><h2>Produkt fotografieren</h2><p>Halte das Produkt mittig vor die Kamera und drücke den Auslöser.</p>{photoCameraError?<p className="scanner-error">{photoCameraError}</p>:<div className="product-camera-view"><video ref={productVideoRef} playsInline muted/><div className="photo-guide"/></div>}<div className="product-camera-actions"><button type="button" className="secondary" onClick={stopProductCamera}>Abbrechen</button><button type="button" className="shutter-button" disabled={!!photoCameraError} onClick={captureProductPhoto}><span/> Foto aufnehmen</button></div></section></div>}
 
-    {showAdManager&&<div className="modal-backdrop ad-manager-backdrop"><section className="ad-manager-modal">
+    {showAdManager&&<div className="modal-backdrop ad-manager-backdrop"><section className="ad-manager-modal advanced">
       <button className="modal-close" onClick={()=>setShowAdManager(false)}>×</button>
-      <span className="modal-kicker">KUNDENANZEIGE · DIESES KONTO</span>
-      <h2>Werbung verwalten</h2>
-      <p>Eigene Bilder und Videos laufen auf der rechten Hälfte der Kundenanzeige. Du kannst festlegen, ob eine Werbung überall oder nur in einem bestimmten Laden gezeigt wird.</p>
+      <span className="modal-kicker">KUNDENANZEIGE · MEDIENSTEUERUNG</span>
+      <h2>Werbung, Videos & Ton</h2>
+      <p>Lade Bilder und Videos direkt vom Gerät hoch oder nutze einen YouTube-Link. Jede Szene kann ihre eigene Dauer und Lautstärke haben. Ein Video-Ton kann auf Wunsch weiterlaufen, während schon die nächsten Bilder gezeigt werden.</p>
 
       <div className="ad-manager-top">
         <label className="ad-manager-store">Neue Werbung für<select value={adTargetStore} onChange={e=>setAdTargetStore(e.target.value)}>{adTargetStoreOptions.map(store=><option key={store} value={store}>{store==="Alle"?"Alle meine Läden":store}</option>)}</select></label>
@@ -1538,18 +1644,43 @@ export default function Home(){
       </div>
 
       <div className="ad-manager-add-grid">
-        <label className={`personal-ad-upload ${adMediaLoading?"loading":""}`}><input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime" disabled={adMediaLoading||adPreferences.media.length>=30} onChange={e=>{void uploadAdMedia(e.target.files);e.currentTarget.value=""}}/><span>＋</span><strong>{adMediaLoading?"Wird hochgeladen …":"Bild / Video hochladen"}</strong><small>PNG, JPG, WebP, GIF, MP4, WebM oder MOV · max. 50 MB</small></label>
-        <div className="ad-url-card"><strong>🔗 Werbevideo per Link</strong><small>YouTube oder direkter MP4/WebM/MOV-Link</small><input value={adUrlName} onChange={e=>setAdUrlName(e.target.value)} placeholder="Name, z. B. Matcha Werbung"/><input value={adUrlDraft} onChange={e=>setAdUrlDraft(e.target.value)} placeholder="https://youtu.be/..."/><button type="button" disabled={adMediaLoading||!adUrlDraft.trim()||adPreferences.media.length>=30} onClick={()=>void addAdVideoUrl()}>Video-Link hinzufügen</button></div>
+        <label className={`personal-ad-upload ad-device-upload ${adMediaLoading?"loading":""}`}><input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime" disabled={adMediaLoading||adPreferences.media.length>=30} onChange={e=>{void uploadAdMedia(e.target.files);e.currentTarget.value=""}}/><span>＋</span><strong>{adMediaLoading?"Wird hochgeladen …":"Foto / Video vom Gerät"}</strong><small>Galerie, Dateien oder Kamera-Clip · PNG/JPG/GIF/MP4/WebM/MOV · max. 50 MB</small></label>
+        <div className="ad-url-card"><strong>▶ YouTube / Video-Link</strong><small>Optional – du musst keinen YouTube-Link benutzen.</small><input value={adUrlName} onChange={e=>setAdUrlName(e.target.value)} placeholder="Name, z. B. Matcha Werbung"/><input value={adUrlDraft} onChange={e=>setAdUrlDraft(e.target.value)} placeholder="https://youtu.be/... oder .mp4"/><button type="button" disabled={adMediaLoading||!adUrlDraft.trim()||adPreferences.media.length>=30} onClick={()=>void addAdVideoUrl()}>Video-Link hinzufügen</button></div>
       </div>
 
-      {adMediaError&&<p className="personal-ad-error">{adMediaError}</p>}
-      <div className="ad-manager-count"><strong>{adPreferences.media.length}</strong><span>/ 30 eigene Werbemedien</span></div>
+      <section className="ad-music-section">
+        <div className="ad-music-head"><div><span className="modal-kicker">DURCHGEHENDER TON</span><h3>🎵 Hintergrundmusik</h3><p>Diese Musik läuft unabhängig von den Bildern weiter und beginnt nicht bei jedem Szenenwechsel neu.</p></div>
+          <label className="ad-music-store">Musik für<select value={adPreferences.backgroundMusic?.store||adMusicStore} onChange={e=>{setAdMusicStore(e.target.value);if(adPreferences.backgroundMusic)void setBackgroundMusicSettings({store:e.target.value})}}>{adTargetStoreOptions.map(store=><option key={store} value={store}>{store==="Alle"?"Alle meine Läden":store}</option>)}</select></label>
+        </div>
+        {!adPreferences.backgroundMusic?<label className="ad-music-upload"><input type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/wav,audio/x-wav,audio/ogg" disabled={adMediaLoading} onChange={e=>{void uploadBackgroundMusic(e.target.files?.[0]);e.currentTarget.value=""}}/><span>♪</span><div><strong>Musikdatei hochladen</strong><small>MP3, M4A, AAC, WAV oder OGG · max. 50 MB</small></div></label>:<div className="ad-music-current">
+          <div className="ad-music-preview">{youtubeVideoId(adPreferences.backgroundMusic.url)?<ManagedYoutubePlayer url={adPreferences.backgroundMusic.url} visible keepAudio={false} volume={adPreferences.musicVolume} soundEnabled preview/>:String(adPreferences.backgroundMusic.mime||"").startsWith("video/")?<ManagedDirectVideo url={adPreferences.backgroundMusic.url} visible keepAudio={false} volume={adPreferences.musicVolume} soundEnabled preview/>:<audio src={adPreferences.backgroundMusic.url} controls preload="metadata"/>}</div>
+          <div className="ad-music-info"><strong>{adPreferences.backgroundMusic.name}</strong><small>{adPreferences.backgroundMusic.sourceMediaId?"Ton aus einem Werbevideo":"Eigene Musikdatei"}</small>
+            <label className="ad-music-enabled"><input type="checkbox" checked={adPreferences.musicEnabled} onChange={e=>void setBackgroundMusicSettings({enabled:e.target.checked})}/><span>Hintergrundmusik aktiv</span></label>
+            <label>Lautstärke <b>{Math.round(adPreferences.musicVolume*100)} %</b><input type="range" min="0" max="100" value={Math.round(adPreferences.musicVolume*100)} onChange={e=>setAdPreferences(current=>({...current,musicVolume:Number(e.target.value)/100}))} onPointerUp={e=>void setBackgroundMusicSettings({volume:Number(e.currentTarget.value)/100})} onKeyUp={e=>void setBackgroundMusicSettings({volume:Number((e.currentTarget as HTMLInputElement).value)/100})}/></label>
+          </div>
+          <button type="button" className="danger" onClick={()=>void deleteBackgroundMusic()} disabled={adMediaLoading}>Musik entfernen</button>
+        </div>}
+      </section>
 
-      {adPreferences.media.length>0?<div className="ad-manager-list">{adPreferences.media.map((item,index)=><article key={item.id}>
-        <div className="ad-manager-preview">{item.type==="image"?<img src={item.url} alt={item.name}/>:youtubeEmbedUrl(item.url)?<div className="ad-youtube-preview">▶<small>YouTube</small></div>:<video src={item.url} muted playsInline preload="metadata"/>}</div>
-        <div className="ad-manager-info"><strong>{item.name}</strong><small>{item.type==="image"?"Bild":"Video"} · nur @{currentAuthUser?.username||"Konto"}</small><label>Anzeige in<select value={item.store||"Alle"} onChange={e=>void updateAdMediaStore(item.id,e.target.value)}>{adTargetStoreOptions.map(store=><option key={store} value={store}>{store==="Alle"?"Alle meine Läden":store}</option>)}</select></label></div>
-        <div className="ad-manager-actions"><button type="button" disabled={adMediaLoading||index===0} onClick={()=>void moveAdMedia(item.id,-1)}>↑</button><button type="button" disabled={adMediaLoading||index===adPreferences.media.length-1} onClick={()=>void moveAdMedia(item.id,1)}>↓</button><button type="button" className="danger" disabled={adMediaLoading} onClick={()=>void deleteAdMedia(item.id)}>Löschen</button></div>
-      </article>)}</div>:<div className="personal-ad-empty">Noch keine eigene Werbung. Lade ein Bild/Video hoch oder füge einen Video-Link hinzu.</div>}
+      {adMediaError&&<p className="personal-ad-error">{adMediaError}</p>}
+      <div className="ad-manager-count"><strong>{adPreferences.media.length}</strong><span>/ 30 Werbeszenen</span></div>
+
+      {adPreferences.media.length>0?<div className="ad-manager-list advanced">{adPreferences.media.map((item,index)=>{
+        const isYoutube=!!youtubeVideoId(item.url),duration=Math.max(2,Number(item.durationSeconds)||8),volume=Math.max(0,Math.min(1,Number(item.volume??.65))),playMode=item.type==="video"?(item.playMode==="full"?"full":"duration"):"duration";
+        return <article key={item.id} className={item.continueAudio?"audio-continuing":""}>
+          <div className="ad-manager-preview rich">{item.type==="image"?<img src={item.url} alt={item.name}/>:isYoutube?<ManagedYoutubePlayer url={item.url} visible keepAudio={false} volume={volume} soundEnabled preview/>:<ManagedDirectVideo url={item.url} visible keepAudio={false} volume={volume} soundEnabled preview/>}</div>
+          <div className="ad-manager-info advanced"><div className="ad-media-title"><strong>{item.name}</strong><span>{item.type==="image"?"BILD":isYoutube?"YOUTUBE":"VIDEO"}</span></div><small>Nur @{currentAuthUser?.username||"Konto"} · {item.store==="Alle"||!item.store?"alle Läden":item.store}</small>
+            <div className="ad-media-settings-grid">
+              <label>Anzeige in<select value={item.store||"Alle"} onChange={e=>void saveAdMediaPatch(item.id,{store:e.target.value})}>{adTargetStoreOptions.map(store=><option key={store} value={store}>{store==="Alle"?"Alle meine Läden":store}</option>)}</select></label>
+              {item.type==="image"?<label>Dauer<input type="number" min="2" max="120" value={duration} onChange={e=>patchAdMediaLocal(item.id,{durationSeconds:Number(e.target.value)})} onBlur={e=>void saveAdMediaPatch(item.id,{durationSeconds:Number(e.currentTarget.value)})}/><span>Sek.</span></label>:<label>Video wechseln<select value={playMode} onChange={e=>void saveAdMediaPatch(item.id,{playMode:e.target.value as "duration"|"full"})}><option value="full">Wenn Video fertig ist</option><option value="duration">Nach fester Zeit</option></select></label>}
+              {item.type==="video"&&playMode==="duration"&&<label>Sichtbar für<input type="number" min="2" max="120" value={duration} onChange={e=>patchAdMediaLocal(item.id,{durationSeconds:Number(e.target.value)})} onBlur={e=>void saveAdMediaPatch(item.id,{durationSeconds:Number(e.currentTarget.value)})}/><span>Sek.</span></label>}
+              {item.type==="video"&&<label className="ad-volume-control">Video-Lautstärke <b>{Math.round(volume*100)} %</b><input type="range" min="0" max="100" value={Math.round(volume*100)} onChange={e=>patchAdMediaLocal(item.id,{volume:Number(e.target.value)/100})} onPointerUp={e=>void saveAdMediaPatch(item.id,{volume:Number(e.currentTarget.value)/100})} onKeyUp={e=>void saveAdMediaPatch(item.id,{volume:Number((e.currentTarget as HTMLInputElement).value)/100})}/></label>}
+            </div>
+            {item.type==="video"&&<div className="ad-video-audio-options"><label><input type="checkbox" checked={item.continueAudio===true} onChange={e=>void saveAdMediaPatch(item.id,{continueAudio:e.target.checked,...(e.target.checked?{playMode:"duration" as const}:{})})}/><span>🔊 Ton läuft bei den nächsten Bildern weiter</span></label><button type="button" onClick={()=>void useVideoAsBackgroundAudio(item)}>♪ Diesen Ton als Hintergrundmusik</button></div>}
+            {item.continueAudio&&<p className="ad-audio-note">Der Player bleibt im Hintergrund aktiv. Wenn diese Videoszene wieder erscheint, läuft derselbe Ton weiter.</p>}
+          </div>
+          <div className="ad-manager-actions"><button type="button" disabled={adMediaLoading||index===0} onClick={()=>void moveAdMedia(item.id,-1)}>↑</button><button type="button" disabled={adMediaLoading||index===adPreferences.media.length-1} onClick={()=>void moveAdMedia(item.id,1)}>↓</button><button type="button" className="danger" disabled={adMediaLoading} onClick={()=>void deleteAdMedia(item.id)}>Löschen</button></div>
+        </article>})}</div>:<div className="personal-ad-empty">Noch keine Werbeszenen. Lade direkt ein Bild oder Video von deinem Gerät hoch.</div>}
     </section></div>}
 
     {showSettings&&<div className="modal-backdrop"><section className="form-modal settings-modal"><button className="modal-close" onClick={()=>setShowSettings(false)}>×</button><span className="modal-kicker">BON-DESIGN</span><h2>Laden & Logo einrichten</h2><p>Das Logo wird automatisch schwarz-weiß und mittig auf dem Bon platziert.</p><label className="settings-name">Ladenname<input value={storeDraft} onChange={e=>setStoreDraft(e.target.value)} placeholder="Mein Laden"/></label><label className="logo-upload"><input type="file" accept="image/*" onChange={e=>loadLogo(e.target.files?.[0])}/>{logoDraft?<img src={logoDraft} alt="Logo-Vorschau"/>:<><span>⬆</span><strong>Logo hochladen</strong><small>PNG oder JPG auswählen</small></>}</label>{logoDraft&&<button className="remove-logo" onClick={()=>setLogoDraft("")}>Logo entfernen – Ladenname verwenden</button>}
@@ -1557,7 +1688,7 @@ export default function Home(){
   <div className="personal-ad-settings-head"><div><span className="modal-kicker">KUNDENWERBUNG</span><h3>Werbung</h3><p>Für Videos, Bilder, Reihenfolge und Laden-Zuordnung gibt es jetzt den eigenen Werbe-Manager.</p><button type="button" className="open-ad-manager-inline" onClick={()=>{setShowSettings(false);openAdManager()}}>📺 Werbung verwalten</button></div><label className="personal-ad-toggle"><input type="checkbox" checked={adPreferences.autoProducts} onChange={e=>void setAutoProductAds(e.target.checked)}/><span>Eigene Verkaufsprodukte automatisch bewerben</span></label></div>
   <label className={`personal-ad-upload ${adMediaLoading?"loading":""}`}><input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime" disabled={adMediaLoading||adPreferences.media.length>=30} onChange={e=>{void uploadAdMedia(e.target.files);e.currentTarget.value=""}}/><span>＋</span><strong>{adMediaLoading?"Wird hochgeladen …":"Bilder oder Videos hinzufügen"}</strong><small>PNG, JPG, WebP, GIF, MP4, WebM oder MOV · max. 50 MB pro Datei</small></label>
   {adMediaError&&<p className="personal-ad-error">{adMediaError}</p>}
-  {adPreferences.media.length>0?<div className="personal-ad-media-list">{adPreferences.media.map(item=><article key={item.id}>{item.type==="image"?<img src={item.url} alt={item.name}/>:<video src={item.url} muted playsInline/>}<div><strong>{item.name}</strong><small>{item.type==="image"?"Bild":"Video"} · nur @{currentAuthUser?.username||"Konto"}</small></div><button type="button" onClick={()=>void deleteAdMedia(item.id)} disabled={adMediaLoading}>Löschen</button></article>)}</div>:<div className="personal-ad-empty">Noch keine eigenen Werbebilder oder Videos für dieses Konto.</div>}
+  {adPreferences.media.length>0?<div className="personal-ad-media-list">{adPreferences.media.map(item=><article key={item.id}>{item.type==="image"?<img src={item.url} alt={item.name}/>:youtubeVideoId(item.url)?<div className="personal-ad-youtube-chip">▶ YouTube</div>:<video src={item.url} muted playsInline/>}<div><strong>{item.name}</strong><small>{item.type==="image"?"Bild":"Video"} · nur @{currentAuthUser?.username||"Konto"}</small></div><button type="button" onClick={()=>void deleteAdMedia(item.id)} disabled={adMediaLoading}>Löschen</button></article>)}</div>:<div className="personal-ad-empty">Noch keine eigenen Werbebilder oder Videos für dieses Konto.</div>}
 </div>
 <button className="save-form" onClick={saveSettings}>Laden & Logo speichern</button></section></div>}
 

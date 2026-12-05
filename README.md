@@ -297,3 +297,54 @@ Für einen echten Scan muss der Companion einmal über Xcode/TestFlight auf eine
 - Zugriff erfolgt nur über einen zufälligen 256-Bit-Token; andere Bons sind darüber nicht auflistbar.
 - Produktbilder/Base64 werden nicht in den Kundenbon übertragen, damit die QR-Funktion klein und schnell bleibt.
 - Der bestehende Produkt-Barcode-Scanner wurde nicht verändert.
+
+
+## Update – Restaurant Save Fix + Werbe-Audio / Szenensteuerung
+
+### Restaurant-Fehler behoben
+- Der 500-Fehler beim Speichern des Restaurant-Raumplans kam aus `kassenspiel-restaurant-sync`.
+- Ursache: Die Tabelle `ks_v16_restaurant_layouts` besitzt die JSON-Spalte `layout`, die Edge Function schrieb fälschlich nach `payload`.
+- Edge Function auf Version 5 aktualisiert: Lesen und Speichern verwenden jetzt `layout`.
+- Ein echter Insert/Upsert/Delete-Test gegen die Restaurant-Layout-Tabelle wurde erfolgreich ausgeführt; es blieb kein Testdatensatz zurück.
+
+### Werbung: Dateien statt nur YouTube
+- Bilder und Videos können weiterhin direkt vom Gerät / aus der Galerie hochgeladen werden.
+- Unterstützt: PNG, JPG, WebP, GIF, MP4, WebM und MOV bis 50 MB.
+- YouTube- und direkte Video-Links bleiben optional.
+
+### Vorschau + Lautstärke
+- Hochgeladene Videos haben im Werbe-Manager eine echte Vorschau mit Player-Steuerung und Ton.
+- YouTube-Videos werden ebenfalls als echter Player in der Vorschau gezeigt.
+- Video-Lautstärke pro Werbevideo: 0–100 %.
+
+### Dauer jeder Szene
+- Bilder: frei einstellbare Dauer von 2–120 Sekunden.
+- Videos:
+  - „Wenn Video fertig ist“ → erst danach nächste Szene.
+  - „Nach fester Zeit“ → nach frei wählbaren 2–120 Sekunden nächste Szene.
+- Produktwerbung läuft standardmäßig 8 Sekunden.
+
+### Video-Ton über andere Szenen weiterlaufen lassen
+- Für Videos gibt es „Ton läuft bei den nächsten Bildern weiter“.
+- Der Video-/YouTube-Player bleibt dabei im Hintergrund aktiv.
+- Bilder und andere Szenen wechseln weiter.
+- Wenn dieselbe Videoszene wieder erscheint, wird derselbe weiterlaufende Player wieder sichtbar.
+- Pro Konto ist nur ein solcher dauerhafter Video-Ton gleichzeitig aktiv, damit nicht mehrere Videos übereinander spielen.
+
+### Hintergrundmusik
+- Separate Hintergrundmusik kann hochgeladen werden: MP3, M4A, AAC, WAV oder OGG bis 50 MB.
+- Musik läuft unabhängig vom Szenenwechsel weiter und wird geloopt.
+- Eigene Lautstärke 0–100 %.
+- Musik kann für alle Läden oder nur einen bestimmten Laden gelten.
+- Alternativ kann der Ton eines vorhandenen Werbevideos / YouTube-Videos als Hintergrundton benutzt werden.
+- Hintergrundmusik kann ein-/ausgeschaltet oder entfernt werden.
+
+### Kundenanzeige
+- Sichtbarer Ton-Schalter auf der Werbehälfte.
+- Browser-/Safari-Autoplay-Regeln werden berücksichtigt: nach Nutzeraktivierung kann Ton dauerhaft weiterlaufen.
+- Der bestehende 50/50-Aufbau bleibt erhalten.
+- Kunden-QR für digitale Kassenbons bleibt erhalten.
+
+### Unverändert
+- Der normale Produkt-Barcode-Scanner wurde nicht verändert.
+- Produktdaten, Kassenlogik, Event-Scanner, Bon-QR, RoomPlan und bisherige Rechte bleiben erhalten.
