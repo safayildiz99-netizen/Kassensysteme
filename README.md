@@ -375,3 +375,60 @@ Für einen echten Scan muss der Companion einmal über Xcode/TestFlight auf eine
 - Restaurant-Speicherfehler behoben (`layout` statt `payload`)
 - bestehender Produkt-Barcode-Scanner unverändert
 - Kunden-QR, digitaler Bon, RoomPlan und Werbe-/Audio-System bleiben enthalten
+
+
+## Kassenspiel 1.0 – Stabilisierung & Systemzentrale
+
+### Systemzentrale
+- Neuer Button „🛠 System“ in Ladenauswahl, normaler Kasse, Event und Restaurant.
+- Übersicht für Tagesumsatz, heutige Bons/Rückgaben, Restaurant-Umsatz, Trinkgeld, offene Bestellungen, Top-Artikel und Warnungen.
+- Versionsanzeige: **Kassenspiel 1.0.0**.
+- Live-Status für Browser/Internet, Supabase-Dienste, Kundenanzeige, Werbung, digitale Bon-QRs und RoomScan.
+
+### Einrichtungsassistent
+- Firmen-Admins/Groß-Admins werden beim ersten Start durch sechs Schritte geführt.
+- Ladenname, Standardladen, Zahlungs-/Bonregeln, Druckerrollen, Restaurant und Abschluss.
+- Der Abschluss erzeugt zusätzlich ein manuelles Sicherungs-Backup.
+
+### Backups & Wiederherstellung
+- Serverseitige Backups in Supabase.
+- Täglicher automatischer Supabase-Cron-Job – funktioniert auch wenn kein Browser geöffnet ist.
+- Automatische Backups werden auf die letzten 14 Versionen pro Firma begrenzt.
+- Manuelle Backups und JSON-Export.
+- Wiederherstellung nur für Firmen-/Groß-Admins.
+- Vor einer Wiederherstellung wird automatisch eine zusätzliche Sicherheitssicherung erzeugt.
+
+### Offline / Notfall
+- Deutliche Offline-Warnleiste.
+- Restaurant nutzt die bestehende Offline-Warteschlange und synchronisiert queuebare Aktionen nach Wiederverbindung.
+- Testmodus wird ebenfalls dauerhaft sichtbar angezeigt.
+
+### Testmodus
+- Normale Verkäufe, Rückgaben und Restaurant-Testbestellungen können simuliert werden.
+- Im Testmodus werden keine echten Umsätze, Bons oder Lagerabgänge gespeichert.
+- Restaurant-Testbestellungen/-zahlungen bleiben lokal und können keine echten Restaurantbestellungen verändern.
+
+### Papierkorb
+- Eigene Produkte und Restaurant-Raumelemente können in den Papierkorb verschoben werden.
+- Wiederherstellung aus der Systemzentrale.
+- Papierkorb-Einträge erhalten eine 30-Tage-Ablauffrist.
+- Endgültiges Löschen nur für Admins.
+
+### Benachrichtigungszentrale
+- Warnungen für Offline, Testmodus, neue Restaurantbestellungen, niedrigen Bestand, bevorstehende Reservierungen und fehlende Backups.
+- Serverseitige, firmengetrennte Benachrichtigungstabelle und gelesen/ungelesen-Status.
+
+### Drucker
+- Logische Zuordnung für Kundenbon, Küche und Bar.
+- Browser-Druck-Test direkt aus dem Einrichtungsassistenten.
+- Da Browser keine universelle direkte ESC/POS-/Netzwerkdrucker-Steuerung erlauben, läuft der tatsächliche Ausdruck über den Betriebssystem-/Browser-Druckdialog.
+
+### Sicherheit
+- Neue Ops-/Backup-/Papierkorb-/Benachrichtigungstabellen: RLS aktiv, Browserrollen haben keinen direkten Zugriff.
+- Zugriff ausschließlich über die authentifizierte Edge Function `kassenspiel-ops-sync`.
+- Bestehende Firmen-/Restaurantrechte bleiben erhalten.
+
+### Integrität
+- Normaler Produkt-Barcode-Scanner wurde nicht verändert.
+- Kunden-QR für digitale Bons bleibt erhalten.
+- Restaurant Ultra, RoomPlan/LiDAR und Werbung/Audio bleiben enthalten.

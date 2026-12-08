@@ -52,6 +52,14 @@ type CustomerAdSlide=
   |{kind:"product";id:string;name:string;price:number;image?:string;icon?:string;durationSeconds:number}
   |{kind:"image";id:string;mediaId:string;url:string;name:string;durationSeconds:number}
   |{kind:"video";id:string;mediaId:string;url:string;name?:string;durationSeconds:number;playMode:"duration"|"full";volume:number;continueAudio:boolean};
+type OpsBackup={id:string;label:string;isAuto:boolean;createdAt:number;createdByName?:string};
+type OpsTrash={id:string;storeName?:string;entityType:string;entityId?:string;label?:string;deletedByName?:string;deletedAt:number;expiresAt?:number|null;payload?:Record<string,unknown>};
+type OpsNotification={id:string;storeName?:string;title:string;body:string;level:"info"|"success"|"warning"|"error";meta?:Record<string,unknown>;createdAt:number;read:boolean};
+type OpsCheck={name:string;label:string;ok:boolean;latencyMs?:number;error?:string;warning?:string;lastBackup?:number};
+type OpsOnboarding={completed?:boolean;step?:number;brandDone?:boolean;storeDone?:boolean;paymentDone?:boolean;printerDone?:boolean;restaurantDone?:boolean;finishedAt?:number};
+type OpsPayload={defaultStore?:string;customerPrinter?:string;kitchenPrinter?:string;barPrinter?:string;printMode?:"browser"|"disabled";notificationSound?:boolean};
+const KASSENSPIEL_VERSION="1.0.0";
+
 type NativeBarcodeDetector={detect:(source:HTMLVideoElement|HTMLCanvasElement)=>Promise<Array<{rawValue:string}>>};
 type NativeBarcodeDetectorConstructor=new(options?:{formats?:string[]})=>NativeBarcodeDetector;
 
@@ -87,6 +95,16 @@ const publicReceiptSync=async(action:string,data:Record<string,unknown>={})=>{
   const response=await fetch(PUBLIC_RECEIPT_SYNC_URL,{method:"POST",headers:{"content-type":"application/json","apikey":ACCOUNT_SYNC_KEY,"authorization":`Bearer ${authorization}`},body:JSON.stringify({action,...data}),cache:"no-store"});
   const result=await response.json().catch(()=>({}));
   if(!response.ok||result?.ok===false)throw new Error(result?.error||"Digitaler Kundenbon nicht erreichbar");
+  return result;
+};
+
+const OPS_SYNC_URL="https://uadlijkvzghxkwqgovmd.supabase.co/functions/v1/kassenspiel-ops-sync";
+const opsSync=async(action:string,data:Record<string,unknown>={})=>{
+  const token=typeof window!=="undefined"?localStorage.getItem(AUTH_SESSION_KEY)||"":"";
+  if(!token)throw new Error("Bitte neu anmelden.");
+  const response=await fetch(OPS_SYNC_URL,{method:"POST",headers:{"content-type":"application/json","apikey":ACCOUNT_SYNC_KEY,"authorization":`Bearer ${token}`},body:JSON.stringify({action,...data}),cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||result?.ok===false)throw new Error(result?.error||"Systemverwaltung nicht erreichbar");
   return result;
 };
 
@@ -385,6 +403,14 @@ export default function Home(){
   const [showRestaurantProduct,setShowRestaurantProduct]=useState(false),[restaurantProductDraft,setRestaurantProductDraft]=useState({name:"",price:"",category:"Speisen",icon:"🍽️",ingredients:"",allergens:"",purchaseCost:""});
   const [restaurantScanActive,setRestaurantScanActive]=useState(false),[restaurantScanPoints,setRestaurantScanPoints]=useState<RestaurantScanPoint[]>([]),[restaurantScanAngle,setRestaurantScanAngle]=useState(0),[restaurantScanMessage,setRestaurantScanMessage]=useState("");
   const [showTrueRoomScan,setShowTrueRoomScan]=useState(false),[trueRoomScanSession,setTrueRoomScanSession]=useState<TrueRoomScanSession|null>(null),[trueRoomScanMessage,setTrueRoomScanMessage]=useState(""),[trueRoomScanBusy,setTrueRoomScanBusy]=useState(false);
+  const [showOpsCenter,setShowOpsCenter]=useState(false),[opsTab,setOpsTab]=useState<"overview"|"setup"|"backups"|"trash"|"notifications"|"system">("overview");
+  const [opsLoading,setOpsLoading]=useState(false),[opsError,setOpsError]=useState(""),[opsOnboarding,setOpsOnboarding]=useState<OpsOnboarding>({}),[opsPayload,setOpsPayload]=useState<OpsPayload>({});
+  const [opsBackups,setOpsBackups]=useState<OpsBackup[]>([]),[opsTrash,setOpsTrash]=useState<OpsTrash[]>([]),[opsNotifications,setOpsNotifications]=useState<OpsNotification[]>([]),[opsChecks,setOpsChecks]=useState<OpsCheck[]>([]);
+  const [browserOnline,setBrowserOnline]=useState(true),[testMode,setTestMode]=useState(false),[opsSetupStep,setOpsSetupStep]=useState(0);
+  const [opsSetupStoreName,setOpsSetupStoreName]=useState(""),[opsSetupDefaultStore,setOpsSetupDefaultStore]=useState("Supermarkt");
+  const [opsPrinterDraft,setOpsPrinterDraft]=useState({customerPrinter:"Browser-Drucker",kitchenPrinter:"Küchendrucker",barPrinter:"Bar-Drucker",printMode:"browser" as "browser"|"disabled"});
+  const [opsRestoreBusy,setOpsRestoreBusy]=useState<string|null>(null),[opsBackupLabel,setOpsBackupLabel]=useState("");
+
 
   const eventVideoRef=useRef<HTMLVideoElement|null>(null),eventScannerControlsRef=useRef<IScannerControls|null>(null),eventScanLockRef=useRef(false),eventNativeDetectorRef=useRef<any>(null),eventNativeFrameRef=useRef<number|null>(null),eventNativeBusyRef=useRef(false),eventLastScanRef=useRef<{code:string;at:number}>({code:"",at:0});
   const eventHistoryRef=useRef<EventScanRecord[]>([]),eventModeRef=useRef<"save"|"redeem">("save"),eventPersonNameRef=useRef(""),eventIgnoreRef=useRef<{code:string;until:number}>({code:"",until:0}),eventSwipeStartRef=useRef<{id:string;x:number}|null>(null),eventAudioRef=useRef<AudioContext|null>(null);
@@ -393,6 +419,7 @@ export default function Home(){
   const trueRoomScanPollRef=useRef<number|null>(null),trueRoomScanApplyingRef=useRef(false);
   const restaurantDeviceIdRef=useRef<string>("");
   const restaurantOfflineFlushRef=useRef(false);
+  const opsSetupAutoOpenedRef=useRef(false);
 
 
   useEffect(()=>{eventHistoryRef.current=eventScanHistory},[eventScanHistory]);
@@ -453,6 +480,36 @@ export default function Home(){
 
   useEffect(()=>{if(!loggedIn||!currentAuthUser)return;void loadAdPreferences()},[loggedIn,currentAuthUser?.id]);
 
+  useEffect(()=>{
+    const update=()=>setBrowserOnline(navigator.onLine);
+    update();window.addEventListener("online",update);window.addEventListener("offline",update);
+    return()=>{window.removeEventListener("online",update);window.removeEventListener("offline",update)}
+  },[]);
+  useEffect(()=>{
+    if(!currentAuthUser?.id)return;
+    try{setTestMode(localStorage.getItem(`kassenspiel-test-mode-${currentAuthUser.id}`)==="1")}catch{setTestMode(false)}
+  },[currentAuthUser?.id]);
+  useEffect(()=>{
+    if(!currentAuthUser?.id)return;
+    try{localStorage.setItem(`kassenspiel-test-mode-${currentAuthUser.id}`,testMode?"1":"0")}catch{}
+  },[testMode,currentAuthUser?.id]);
+  useEffect(()=>{
+    if(!loggedIn||!currentAuthUser?.companyId)return;
+    let cancelled=false;
+    const init=async()=>{
+      const result=await loadOpsData(true);
+      if(cancelled||!result)return;
+      const onboarding=result.onboarding&&typeof result.onboarding==="object"?result.onboarding as OpsOnboarding:{};
+      if((currentAuthUser?.role==="superadmin"||currentAuthUser?.role==="company_admin")&&!onboarding.completed&&!opsSetupAutoOpenedRef.current){
+        opsSetupAutoOpenedRef.current=true;setOpsTab("setup");setShowOpsCenter(true)
+      }
+    };
+    void init();
+    const timer=window.setInterval(()=>void loadOpsData(true),20000);
+    return()=>{cancelled=true;window.clearInterval(timer)}
+  },[loggedIn,currentAuthUser?.id,currentAuthUser?.companyId,currentAuthUser?.role]);
+
+
   useEffect(()=>{let cancelled=false;const init=async()=>{try{const savedCompanies=JSON.parse(localStorage.getItem(AUTH_COMPANIES_KEY)||"[]") as AuthCompany[];let savedUsers=JSON.parse(localStorage.getItem(AUTH_USERS_KEY)||"[]") as AuthUser[];if(!Array.isArray(savedUsers))savedUsers=[];savedUsers=savedUsers.filter(u=>normalizeAuthUsername(u.username)!=="chef"&&u.id!=="global-admin");await accountSync("migrate_legacy",{companies:Array.isArray(savedCompanies)?savedCompanies:[],users:savedUsers});const token=localStorage.getItem(AUTH_SESSION_KEY);if(!token)return;const result=await accountSync("session");if(cancelled)return;applyAuthPayload(result);try{const permissions=await companyAdminSync("get_permissions");if(Array.isArray(permissions.companies))setAuthCompanies(permissions.companies)}catch{}const user=result.user as AuthUser;saveCurrentAuth(user);await loadAccountState(user);if(!cancelled)setLoggedIn(true)}catch{localStorage.removeItem(AUTH_SESSION_KEY)}};void init();const tick=()=>setClock(new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}));tick();const timer=setInterval(tick,30000);return()=>{cancelled=true;clearInterval(timer)}},[]);
 
   useEffect(()=>{if(!hydrated||!currentAuthUser)return;const snapshot=currentAccountState();try{localStorage.setItem(accountStateKey(currentAuthUser.id),JSON.stringify(snapshot))}catch{}if(skipNextAccountSaveRef.current){skipNextAccountSaveRef.current=false;return}localAccountSavePendingRef.current=true;if(accountSaveTimerRef.current)window.clearTimeout(accountSaveTimerRef.current);accountSaveTimerRef.current=window.setTimeout(async()=>{try{const saved=await accountSync("save_state",{state:snapshot});lastRemoteStateRef.current=Number(saved.updatedAt)||Date.now()}catch{}finally{localAccountSavePendingRef.current=false}},350);return()=>{if(accountSaveTimerRef.current)window.clearTimeout(accountSaveTimerRef.current)}},[customProducts,priceOverrides,coupons,settings,sales,transactions,stocks,customStores,receiptHistory,eventScanHistory,hydrated,currentAuthUser]);
@@ -472,6 +529,31 @@ export default function Home(){
   const categories=Array.from(new Set(["Alle",...products.map(p=>p.category)]));
   const visibleProducts=useMemo(()=>products.filter(p=>{const q=search.trim().toLowerCase();return(category==="Alle"||p.category===category)&&(!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q))}),[products,category,search]);
   const rawSubtotal=cart.reduce((s,i)=>s+i.price*i.quantity,0),subtotal=Math.max(0,rawSubtotal),tax=subtotal-subtotal/1.19,itemCount=cart.filter(i=>i.price>=0).reduce((s,i)=>s+i.quantity,0),typedPaymentTotal=Number(paymentAmount.replace(",",".")),payableTotal=Number.isFinite(typedPaymentTotal)&&typedPaymentTotal>0?typedPaymentTotal:subtotal,change=Math.max(0,Number(cash.replace(",",".")||0)-payableTotal);
+  const todayStart=(()=>{const d=new Date();d.setHours(0,0,0,0);return d.getTime()})();
+  const todayReceipts=receiptHistory.filter(record=>record.createdAt>=todayStart);
+  const todayReceiptSales=Math.round(todayReceipts.reduce((sum,record)=>sum+Number(record.total||0),0)*100)/100;
+  const todayReturns=todayReceipts.filter(record=>record.kind==="return").length;
+  const todayRestaurantPayments=restaurantPayments.filter(payment=>payment.createdAt>=todayStart);
+  const todayRestaurantRevenue=Math.round(todayRestaurantPayments.reduce((sum,payment)=>sum+payment.amount,0)*100)/100;
+  const todayTips=Math.round(todayRestaurantPayments.reduce((sum,payment)=>sum+payment.tipAmount,0)*100)/100;
+  const todayTopItems=(()=>{
+    const counts=new Map<string,number>();
+    todayReceipts.forEach(record=>record.items.forEach(item=>{if(item.price>=0)counts.set(item.name,(counts.get(item.name)||0)+Math.abs(item.quantity))}));
+    restaurantOrders.forEach(order=>{if(order.createdAt>=todayStart)order.items.forEach(item=>counts.set(item.name,(counts.get(item.name)||0)+item.quantity))});
+    return [...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5)
+  })();
+  const lowStockProducts=allProducts.filter(product=>(stocks[String(product.id)]??product.stock??25)<=5&&product.price>=0).slice(0,20);
+  const soonReservations=restaurantReservations.filter(reservation=>reservation.status==="reserved"&&reservation.reservationAt>=Date.now()&&reservation.reservationAt<=Date.now()+60*60000);
+  const lastOpsBackup=opsBackups[0]||null;
+  const generatedOpsNotifications:Array<{id:string;title:string;body:string;level:"info"|"success"|"warning"|"error"}>=[
+    ...(!browserOnline?[{id:"generated-offline",title:"Offline-Modus",body:"Keine Internetverbindung. Lokale Kasse bleibt nutzbar; Restaurant-Aktionen werden zwischengespeichert.",level:"error" as const}]:[]),
+    ...(testMode?[{id:"generated-test",title:"Testmodus aktiv",body:"Verkäufe und Testbestellungen verändern keinen echten Umsatz oder Lagerbestand.",level:"warning" as const}]:[]),
+    ...(restaurantOrders.filter(order=>order.unread).length>0?[{id:"generated-orders",title:`${restaurantOrders.filter(order=>order.unread).length} neue Restaurant-Bestellung${restaurantOrders.filter(order=>order.unread).length===1?"":"en"}`,body:"Im Küchenmonitor warten ungelesene Bestellungen.",level:"warning" as const}]:[]),
+    ...(lowStockProducts.length?[{id:"generated-stock",title:`${lowStockProducts.length} Artikel mit niedrigem Bestand`,body:lowStockProducts.slice(0,4).map(product=>product.name).join(", ")+(lowStockProducts.length>4?" …":""),level:"warning" as const}]:[]),
+    ...(soonReservations.length?[{id:"generated-res",title:`${soonReservations.length} Reservierung${soonReservations.length===1?"":"en"} in der nächsten Stunde`,body:soonReservations.slice(0,3).map(r=>`${r.guestName} · ${new Date(r.reservationAt).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}`).join(" · "),level:"info" as const}]:[]),
+    ...(!lastOpsBackup?[{id:"generated-backup",title:"Noch kein manuelles/automatisches Backup sichtbar",body:"Das tägliche Server-Backup ist eingerichtet. Du kannst zusätzlich sofort eine Sicherung erstellen.",level:"warning" as const}]:[])
+  ];
+  const opsUnreadCount=opsNotifications.filter(notification=>!notification.read).length+generatedOpsNotifications.length;
   const openCustomerDisplay=()=>{setRemoteCustomerData(null);setCustomerLiveError("");setCustomerLiveConnected(false);customerLastPayloadRef.current="";setAdSoundEnabled(true);setShowCustomerMode(true);setNotice("Live-Kundenansicht aktiv")};
   const customerModePaid=!!customerFinalReceipt&&cart.length===0&&!payment;
   const customerModeSourceItems=customerModePaid?customerFinalReceipt.items:cart;
@@ -590,9 +672,145 @@ export default function Home(){
   const canManageAccounts=currentAuthUser?.role==="superadmin"||currentAuthUser?.role==="company_admin";
 
 
+  const applyOpsData=(result:any)=>{
+    const onboarding=result?.onboarding&&typeof result.onboarding==="object"?result.onboarding as OpsOnboarding:{};
+    const payload=result?.payload&&typeof result.payload==="object"?result.payload as OpsPayload:{};
+    setOpsOnboarding(onboarding);setOpsPayload(payload);
+    setOpsBackups(Array.isArray(result?.backups)?result.backups:[]);
+    setOpsTrash(Array.isArray(result?.trash)?result.trash:[]);
+    setOpsNotifications(Array.isArray(result?.notifications)?result.notifications:[]);
+    setOpsSetupStep(Math.max(0,Math.min(5,Number(onboarding.step)||0)));
+    setOpsSetupStoreName(settings.storeName||"Mein Laden");
+    setOpsSetupDefaultStore(String(payload.defaultStore||storeType||"Supermarkt"));
+    setOpsPrinterDraft({
+      customerPrinter:String(payload.customerPrinter||"Browser-Drucker"),
+      kitchenPrinter:String(payload.kitchenPrinter||"Küchendrucker"),
+      barPrinter:String(payload.barPrinter||"Bar-Drucker"),
+      printMode:payload.printMode==="disabled"?"disabled":"browser"
+    });
+  };
+  const loadOpsData=async(silent=false)=>{
+    if(!currentAuthUser?.companyId)return null;
+    try{
+      if(!silent)setOpsLoading(true);
+      const result=await opsSync("get");
+      applyOpsData(result);setOpsError("");
+      return result;
+    }catch(error){if(!silent)setOpsError(error instanceof Error?error.message:"Systemdaten konnten nicht geladen werden");return null}
+    finally{if(!silent)setOpsLoading(false)}
+  };
+  const openOpsCenter=async(tab:"overview"|"setup"|"backups"|"trash"|"notifications"|"system"="overview")=>{
+    setOpsTab(tab);setShowOpsCenter(true);setOpsError("");await loadOpsData(false);
+  };
+  const saveOpsOnboarding=async(patch:Partial<OpsOnboarding>,step?:number)=>{
+    try{
+      setOpsLoading(true);setOpsError("");
+      const next={...opsOnboarding,...patch,...(step!==undefined?{step}:{}),completed:patch.completed??opsOnboarding.completed};
+      const result=await opsSync("save_onboarding",{onboarding:next});
+      setOpsOnboarding(result.onboarding||next);if(step!==undefined)setOpsSetupStep(step);
+      return result;
+    }catch(error){setOpsError(error instanceof Error?error.message:"Einrichtung konnte nicht gespeichert werden");return null}
+    finally{setOpsLoading(false)}
+  };
+  const saveOpsPayload=async(patch:Partial<OpsPayload>)=>{
+    if(!canManageAccounts)return null;
+    try{
+      setOpsLoading(true);setOpsError("");
+      const result=await opsSync("save_ops_settings",{patch});
+      const next=result?.payload&&typeof result.payload==="object"?result.payload:{...opsPayload,...patch};
+      setOpsPayload(next);return result;
+    }catch(error){setOpsError(error instanceof Error?error.message:"Systemeinstellung konnte nicht gespeichert werden");return null}
+    finally{setOpsLoading(false)}
+  };
+  const createOpsBackup=async(isAuto=false)=>{
+    if(!canManageAccounts)return;
+    try{
+      setOpsLoading(true);setOpsError("");
+      await opsSync("create_backup",{label:opsBackupLabel.trim()||undefined,isAuto});
+      setOpsBackupLabel("");await loadOpsData(true);setNotice("Backup gespeichert");
+    }catch(error){setOpsError(error instanceof Error?error.message:"Backup konnte nicht erstellt werden")}
+    finally{setOpsLoading(false)}
+  };
+  const restoreOpsBackup=async(id:string)=>{
+    if(!canManageAccounts||!window.confirm("Backup wirklich wiederherstellen? Vorher wird automatisch noch eine Sicherheitssicherung erstellt."))return;
+    try{
+      setOpsRestoreBusy(id);setOpsError("");
+      await opsSync("restore_backup",{id});
+      const state=await accountSync("load_state").catch(()=>null);
+      if(state?.state){lastRemoteStateRef.current=Number(state.updatedAt)||Date.now();skipNextAccountSaveRef.current=true;applyAccountState(state.state as AccountState)}
+      await loadOpsData(true);setNotice("Backup wiederhergestellt");
+    }catch(error){setOpsError(error instanceof Error?error.message:"Backup konnte nicht wiederhergestellt werden")}
+    finally{setOpsRestoreBusy(null)}
+  };
+  const runOpsSystemCheck=async()=>{
+    try{setOpsLoading(true);setOpsError("");const result=await opsSync("system_check");setOpsChecks(Array.isArray(result.checks)?result.checks:[])}
+    catch(error){setOpsError(error instanceof Error?error.message:"Systemcheck fehlgeschlagen")}
+    finally{setOpsLoading(false)}
+  };
+  const markOpsNotificationRead=async(id:string)=>{
+    setOpsNotifications(current=>current.map(n=>n.id===id?{...n,read:true}:n));
+    try{await opsSync("notification_read",{id})}catch{}
+  };
+  const addOpsTrash=async(entityType:string,entityId:string,label:string,payload:Record<string,unknown>,storeName?:string)=>{
+    try{await opsSync("trash_add",{entityType,entityId,label,payload,storeName:storeName||storeType||""});await loadOpsData(true);return true}catch{return false}
+  };
+  const trashCustomProduct=async(product:Product)=>{
+    if(!customProducts.some(item=>item.id===product.id)){setNotice("Nur eigene Artikel können gelöscht werden.");return}
+    const ok=await addOpsTrash("product",String(product.id),product.name,{product},product.storeType);
+    if(!ok){setNotice("Artikel konnte nicht in den Papierkorb verschoben werden");return}
+    setCustomProducts(current=>current.filter(item=>item.id!==product.id));
+    setPriceOverrides(current=>{const next={...current};delete next[String(product.id)];return next});
+    setCart(current=>current.filter(item=>item.id!==product.id));setEditingProduct(null);
+    setNotice(`${product.name} in den Papierkorb verschoben`);
+  };
+  const restoreOpsTrash=async(item:OpsTrash)=>{
+    try{
+      setOpsRestoreBusy(item.id);setOpsError("");
+      if(item.entityType==="product"){
+        const product=(item.payload as any)?.product as Product|undefined;
+        if(!product)throw new Error("Produktdaten fehlen.");
+        setCustomProducts(current=>current.some(p=>p.id===product.id)?current:[...current,product]);
+      }else if(item.entityType==="restaurant_element"){
+        const element=(item.payload as any)?.element as RestaurantElement|undefined;
+        if(!element)throw new Error("Raumelement fehlt.");
+        const remote=await restaurantSync("get",{storeName:"Restaurant"});
+        const base=(remote.layout&&typeof remote.layout==="object"?structuredClone(remote.layout):defaultRestaurantLayout()) as RestaurantLayout;
+        if(!base.elements.some(e=>e.id===element.id))base.elements=[...base.elements,element];
+        const saved={...base,updatedAt:Date.now()};
+        await restaurantSync("save_layout",{storeName:"Restaurant",payload:saved});
+        setRestaurantLayout(saved);
+      }
+      await opsSync("trash_restore",{id:item.id});await loadOpsData(true);setNotice("Aus Papierkorb wiederhergestellt");
+    }catch(error){setOpsError(error instanceof Error?error.message:"Wiederherstellung fehlgeschlagen")}
+    finally{setOpsRestoreBusy(null)}
+  };
+  const deleteOpsTrashForever=async(id:string)=>{
+    if(!canManageAccounts||!window.confirm("Endgültig löschen? Das kann nicht rückgängig gemacht werden."))return;
+    try{setOpsRestoreBusy(id);await opsSync("trash_delete",{id});await loadOpsData(true)}
+    catch(error){setOpsError(error instanceof Error?error.message:"Endgültiges Löschen fehlgeschlagen")}
+    finally{setOpsRestoreBusy(null)}
+  };
+  const finishOpsSetup=async()=>{
+    const result=await saveOpsOnboarding({completed:true,brandDone:true,storeDone:true,paymentDone:true,printerDone:true,restaurantDone:true,finishedAt:Date.now()},5);
+    if(result){if(canManageAccounts)void createOpsBackup(false);setShowOpsCenter(false);setNotice("Einrichtung abgeschlossen · Kassenspiel 1.0 bereit")}
+  };
+  const testLogicalPrinter=(name:string,kind:string)=>{
+    const popup=window.open("","_blank","width=420,height=640");
+    if(!popup){setOpsError("Pop-up wurde blockiert. Bitte Pop-ups für Kassenspiel erlauben.");return}
+    const safeName=name.replace(/[<>&"]/g,"");
+    popup.document.write(`<!doctype html><html><head><title>Drucktest</title><style>body{font-family:monospace;padding:24px;width:280px}h2{font-size:18px}hr{border:0;border-top:1px dashed #000}.center{text-align:center}</style></head><body><div class="center"><h2>KASSENSPIEL</h2><b>${kind}</b><p>${safeName||"Browser-Drucker"}</p></div><hr/><p>Testdruck erfolgreich vorbereitet.</p><p>${new Date().toLocaleString("de-DE")}</p><hr/><p class="center">Version ${KASSENSPIEL_VERSION}</p><script>window.onload=()=>{window.print();setTimeout(()=>window.close(),800)}<\/script></body></html>`);
+    popup.document.close()
+  };
+  const downloadOpsSnapshot=()=>{
+    const payload={version:KASSENSPIEL_VERSION,exportedAt:Date.now(),accountState:currentAccountState(),restaurant:{layout:restaurantLayout,settings:restaurantSettings,reservations:restaurantReservations},ops:{onboarding:opsOnboarding,payload:opsPayload}};
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download=`kassenspiel-${KASSENSPIEL_VERSION}-export-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url)
+  };
+
+
   const visibleManagedUsers=currentAuthUser?.role==="superadmin"?authUsers:authUsers.filter(u=>u.companyId===currentAuthUser?.companyId&&u.role!=="superadmin");
   const saveCurrentAuth=(user:AuthUser|null)=>{setCurrentAuthUser(user);if(user)localStorage.setItem(AUTH_CURRENT_KEY,user.id);else localStorage.removeItem(AUTH_CURRENT_KEY)};
-  const logout=async()=>{if(hydrated&&currentAuthUser){try{await accountSync("save_state",{state:currentAccountState()})}catch{}}if(accountSaveTimerRef.current)window.clearTimeout(accountSaveTimerRef.current);if(accountPollTimerRef.current)window.clearInterval(accountPollTimerRef.current);localStorage.removeItem(AUTH_SESSION_KEY);saveCurrentAuth(null);setHydrated(false);setLoggedIn(false);setStoreType(null);setUsername("");setPassword("");setLoginError("");setAuthView("login")};
+  const logout=async()=>{if(hydrated&&currentAuthUser){try{await accountSync("save_state",{state:currentAccountState()})}catch{}}if(accountSaveTimerRef.current)window.clearTimeout(accountSaveTimerRef.current);if(accountPollTimerRef.current)window.clearInterval(accountPollTimerRef.current);localStorage.removeItem(AUTH_SESSION_KEY);saveCurrentAuth(null);setHydrated(false);setLoggedIn(false);setStoreType(null);setShowOpsCenter(false);opsSetupAutoOpenedRef.current=false;setUsername("");setPassword("");setLoginError("");setAuthView("login")};
   const login=async(e:FormEvent)=>{e.preventDefault();try{const result=await accountSync("login",{username:normalizeAuthUsername(username),password});localStorage.setItem(AUTH_SESSION_KEY,result.token);applyAuthPayload(result);try{const permissions=await companyAdminSync("get_permissions");if(Array.isArray(permissions.companies))setAuthCompanies(permissions.companies)}catch{}const user=result.user as AuthUser;saveCurrentAuth(user);await loadAccountState(user);setLoggedIn(true);setLoginError("");setAuthNotice("")}catch(error){setLoginError(error instanceof Error?error.message:"Benutzername oder Passwort ist falsch.")}};
   const generateCompanyCode=(name:string)=>{const base=(name.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,5)||"FIRMA");return`${base}-${Math.floor(1000+Math.random()*9000)}`};
   const registerCompany=async(e:FormEvent)=>{e.preventDefault();const companyName=companySignup.companyName.trim(),displayName=companySignup.displayName.trim(),user=normalizeAuthUsername(companySignup.username),pass=companySignup.password;if(companyName.length<2||displayName.length<2||user.length<3||pass.length<4){setLoginError("Bitte alle Felder ausfüllen. Passwort mindestens 4 Zeichen.");return}try{const result=await accountSync("register_company",{companyName,displayName,username:user,password:pass});setCompanySignup({companyName:"",displayName:"",username:"",password:""});setAuthView("login");setLoginError("");setAuthNotice(`Firmenkonto erstellt · Firmen-Code: ${result.code}`)}catch(error){setLoginError(error instanceof Error?error.message:"Firmenkonto konnte nicht erstellt werden.")}};
@@ -720,8 +938,34 @@ export default function Home(){
     return()=>{cancelled=true;receiptScannerControlsRef.current?.stop();receiptScannerControlsRef.current=null;if(video.srcObject){try{(video.srcObject as MediaStream).getTracks().forEach(track=>track.stop())}catch{}video.srcObject=null}};
   },[showReceiptScanner,receiptHistory]);
 
-  const completePayment=()=>{const given=Number(cash.replace(",",".")||0),entered=Number(paymentAmount.replace(",","."));if(!cart.length)return;if(!Number.isFinite(entered)||entered<=0){setNotice("Bitte einen gültigen Zahlbetrag eingeben");return}const paymentTotal=Math.round(entered*100)/100;if(payment==="cash"&&given<paymentTotal){setNotice("Der gegebene Betrag ist zu klein");return}const now=Date.now(),number=String(now).slice(-8),couponAmount=paymentCoupon?.amount||0,manualBase=paymentTotal+couponAmount,manualDifference=Math.round((manualBase-subtotal)*100)/100;const receiptItems:CartItem[]=[...cart];if(Math.abs(manualDifference)>=.01)receiptItems.push({id:-now,name:manualDifference<0?"Preisnachlass an der Kasse":"Preisänderung an der Kasse",price:manualDifference,category:"Kassenbetrag",icon:manualDifference<0?"🏷️":"✎",unit:"Manuell eingegeben",barcode:`PRICE-${now}`,color:"#eef3f7",quantity:1,storeType:storeType||"Alle"});if(paymentCoupon)receiptItems.push({id:-now-1,name:`Coupon: ${paymentCoupon.label}`,price:-paymentCoupon.amount,category:"Angebot",icon:"🏷️",unit:`Code ${paymentCoupon.code}`,barcode:paymentCoupon.code,color:"#fff0cf",quantity:1,storeType:storeType||"Alle"});const paymentTax=paymentTotal-paymentTotal/1.19;const notes=[];if(Math.abs(manualDifference)>=.01)notes.push(`Zahlbetrag manuell von ${money(subtotal)} auf ${money(manualBase)} geändert.`);if(paymentCoupon)notes.push(`Coupon ${paymentCoupon.code}: ${money(paymentCoupon.amount)} Rabatt.`);const next:Receipt={id:crypto.randomUUID(),barcode:`9${now}`,items:receiptItems,total:paymentTotal,tax:paymentTax,payment:payment==="cash"?"Bar":"Karte",given:payment==="cash"?given:undefined,change:payment==="cash"?given-paymentTotal:undefined,date:new Date(now).toLocaleString("de-DE"),createdAt:now,number,kind:"sale",storeType:storeType||"Alle",note:notes.join(" ")||undefined};persistReceipt(next);setReceipt(next);setCustomerFinalReceipt(next);setSales(v=>v+paymentTotal);setTransactions(v=>v+1);setStocks(current=>{const next={...current};cart.filter(item=>item.id>0).forEach(item=>{next[String(item.id)]=Math.max(0,(next[String(item.id)]??item.stock??25)-item.quantity)});return next});setCart([]);setPayment(null);setPaymentAmount("");setPaymentCoupon(null);setPaymentCouponCode("");setCash("");setNotice("Kauf, Preis und Coupon wurden gespeichert")};
-  const createReturn=(original:Receipt)=>{const now=Date.now(),number=String(now).slice(-8);const returnedItems=original.items.map(item=>({...item,quantity:-Math.abs(item.quantity)}));const total=-Math.abs(original.total);const returned:Receipt={id:crypto.randomUUID(),barcode:`8${now}`,items:returnedItems,total,tax:-Math.abs(original.tax),payment:"Rückgabe",date:new Date(now).toLocaleString("de-DE"),createdAt:now,number,kind:"return",storeType:original.storeType,originalNumber:original.number,note:`Vollständige Rückgabe von Bon ${original.number}`};persistReceipt(returned);setSales(v=>Math.max(0,v+total));setTransactions(v=>v+1);setReceipt(returned);setNotice("Rückgabe verbucht – neuer Rückgabebon erstellt")};
+  const completePayment=()=>{
+    const given=Number(cash.replace(",",".")||0),entered=Number(paymentAmount.replace(",","."));
+    if(!cart.length)return;
+    if(!Number.isFinite(entered)||entered<=0){setNotice("Bitte einen gültigen Zahlbetrag eingeben");return}
+    const paymentTotal=Math.round(entered*100)/100;
+    if(payment==="cash"&&given<paymentTotal){setNotice("Der gegebene Betrag ist zu klein");return}
+    const now=Date.now(),number=String(now).slice(-8),couponAmount=paymentCoupon?.amount||0,manualBase=paymentTotal+couponAmount,manualDifference=Math.round((manualBase-subtotal)*100)/100;
+    const receiptItems:CartItem[]=[...cart];
+    if(Math.abs(manualDifference)>=.01)receiptItems.push({id:-now,name:manualDifference<0?"Preisnachlass an der Kasse":"Preisänderung an der Kasse",price:manualDifference,category:"Kassenbetrag",icon:manualDifference<0?"🏷️":"✎",unit:"Manuell eingegeben",barcode:`PRICE-${now}`,color:"#eef3f7",quantity:1,storeType:storeType||"Alle"});
+    if(paymentCoupon)receiptItems.push({id:-now-1,name:`Coupon: ${paymentCoupon.label}`,price:-paymentCoupon.amount,category:"Angebot",icon:"🏷️",unit:`Code ${paymentCoupon.code}`,barcode:paymentCoupon.code,color:"#fff0cf",quantity:1,storeType:storeType||"Alle"});
+    const paymentTax=paymentTotal-paymentTotal/1.19,notes:string[]=[];
+    if(Math.abs(manualDifference)>=.01)notes.push(`Zahlbetrag manuell von ${money(subtotal)} auf ${money(manualBase)} geändert.`);
+    if(paymentCoupon)notes.push(`Coupon ${paymentCoupon.code}: ${money(paymentCoupon.amount)} Rabatt.`);
+    if(testMode)notes.push("TESTMODUS – nicht gespeichert, kein echter Umsatz/Lagerabgang.");
+    const next:Receipt={id:crypto.randomUUID(),barcode:`9${now}`,items:receiptItems,total:paymentTotal,tax:paymentTax,payment:payment==="cash"?"Bar":"Karte",given:payment==="cash"?given:undefined,change:payment==="cash"?given-paymentTotal:undefined,date:new Date(now).toLocaleString("de-DE"),createdAt:now,number,kind:"sale",storeType:storeType||"Alle",note:notes.join(" ")||undefined};
+    if(testMode){
+      setReceipt(next);setCustomerFinalReceipt(next);setCart([]);setPayment(null);setPaymentAmount("");setPaymentCoupon(null);setPaymentCouponCode("");setCash("");setNotice("TESTMODUS · Verkauf simuliert – nichts gespeichert");return
+    }
+    persistReceipt(next);setReceipt(next);setCustomerFinalReceipt(next);setSales(v=>v+paymentTotal);setTransactions(v=>v+1);
+    setStocks(current=>{const nextStocks={...current};cart.filter(item=>item.id>0).forEach(item=>{nextStocks[String(item.id)]=Math.max(0,(nextStocks[String(item.id)]??item.stock??25)-item.quantity)});return nextStocks});
+    setCart([]);setPayment(null);setPaymentAmount("");setPaymentCoupon(null);setPaymentCouponCode("");setCash("");setNotice("Kauf, Preis und Coupon wurden gespeichert")
+  };
+  const createReturn=(original:Receipt)=>{
+    const now=Date.now(),number=String(now).slice(-8),returnedItems=original.items.map(item=>({...item,quantity:-Math.abs(item.quantity)})),total=-Math.abs(original.total);
+    const returned:Receipt={id:crypto.randomUUID(),barcode:`8${now}`,items:returnedItems,total,tax:-Math.abs(original.tax),payment:"Rückgabe",date:new Date(now).toLocaleString("de-DE"),createdAt:now,number,kind:"return",storeType:original.storeType,originalNumber:original.number,note:testMode?`TESTMODUS · Rückgabe von Bon ${original.number} – nicht gespeichert`:`Vollständige Rückgabe von Bon ${original.number}`};
+    if(testMode){setReceipt(returned);setNotice("TESTMODUS · Rückgabe simuliert – nichts gespeichert");return}
+    persistReceipt(returned);setSales(v=>Math.max(0,v+total));setTransactions(v=>v+1);setReceipt(returned);setNotice("Rückgabe verbucht – neuer Rückgabebon erstellt")
+  };
 
   const restaurantStoreName="Restaurant";
   const restaurantSoldOutIds=new Set((restaurantSettings.soldOutProductIds||[]).map(String));
@@ -783,10 +1027,10 @@ export default function Home(){
   useEffect(()=>{
     if(!loggedIn||storeType!=="Restaurant"||!currentAuthUser?.companyId)return;
     loadRestaurantOfflineQueue();void loadRestaurantState(false);
-    restaurantPollRef.current=window.setInterval(()=>void loadRestaurantState(true),1200);
-    const online=()=>{setRestaurantOnline(true);void flushRestaurantOfflineQueue()};const offline=()=>setRestaurantOnline(false);window.addEventListener("online",online);window.addEventListener("offline",offline);
+    if(!testMode)restaurantPollRef.current=window.setInterval(()=>void loadRestaurantState(true),1200);
+    const online=()=>{setRestaurantOnline(true);if(!testMode)void flushRestaurantOfflineQueue()};const offline=()=>setRestaurantOnline(false);window.addEventListener("online",online);window.addEventListener("offline",offline);
     return()=>{if(restaurantPollRef.current)window.clearInterval(restaurantPollRef.current);restaurantPollRef.current=null;window.removeEventListener("online",online);window.removeEventListener("offline",offline)};
-  },[loggedIn,storeType,currentAuthUser?.id,currentAuthUser?.companyId,restaurantEditing]);
+  },[loggedIn,storeType,currentAuthUser?.id,currentAuthUser?.companyId,restaurantEditing,testMode]);
   useEffect(()=>{if(storeType==="Restaurant"&&restaurantOfflineQueue.length&&navigator.onLine)void flushRestaurantOfflineQueue()},[restaurantOfflineQueue.length,storeType]);
   useEffect(()=>{
     if(storeType!=="Restaurant"||!currentAuthUser?.companyId)return;
@@ -820,7 +1064,7 @@ export default function Home(){
     });
   };
   const updateRestaurantElement=(id:string,patch:Partial<RestaurantElement>)=>setRestaurantLayoutDraft(current=>current?({...current,elements:current.elements.map(element=>element.id===id?{...element,...patch}:element)}):current);
-  const deleteRestaurantElement=(id:string)=>{setRestaurantLayoutDraft(current=>current?({...current,elements:current.elements.filter(element=>element.id!==id)}):current);setRestaurantSelectedElement(null)};
+  const deleteRestaurantElement=(id:string)=>{const element=restaurantLayoutDraft?.elements.find(item=>item.id===id);if(element)void addOpsTrash("restaurant_element",element.id,element.label,{element},"Restaurant");setRestaurantLayoutDraft(current=>current?({...current,elements:current.elements.filter(item=>item.id!==id)}):current);setRestaurantSelectedElement(null);setNotice(element?`${element.label} in den Papierkorb verschoben`:"Element entfernt")};
   const onRestaurantElementPointerDown=(event:React.PointerEvent<HTMLButtonElement>,element:RestaurantElement)=>{
     if(!restaurantEditing)return;
     event.preventDefault();event.stopPropagation();event.currentTarget.setPointerCapture(event.pointerId);
@@ -839,8 +1083,8 @@ export default function Home(){
     try{
       setRestaurantLoading(true);
       const clean={...restaurantLayoutDraft,updatedAt:Date.now()};
-      await restaurantSync("save_layout",{storeName:restaurantStoreName,payload:clean});
-      setRestaurantLayout(clean);setRestaurantLayoutDraft(null);setRestaurantEditing(false);setRestaurantSelectedElement(null);setRestaurantError("");setNotice("Restaurant-Raumplan gespeichert");
+      const saved=await restaurantSync("save_layout",{storeName:restaurantStoreName,payload:clean,expectedUpdatedAt:restaurantLayoutUpdatedAt||0});
+      setRestaurantLayoutUpdatedAt(Number(saved.updatedAt)||Date.now());setRestaurantLayout(clean);setRestaurantLayoutDraft(null);setRestaurantEditing(false);setRestaurantSelectedElement(null);setRestaurantError("");setNotice("Restaurant-Raumplan gespeichert");
     }catch(error){setRestaurantError(error instanceof Error?error.message:"Raumplan konnte nicht gespeichert werden")}finally{setRestaurantLoading(false)}
   };
 
@@ -988,16 +1232,39 @@ export default function Home(){
     const table=restaurantLayout.elements.find(element=>element.id===restaurantSelectedTable);if(!table)return;
     try{
       setRestaurantLoading(true);
-      if(restaurantOverloaded){setRestaurantError("Bestellannahme ist wegen Überlastung automatisch pausiert. Bitte zuerst offene Bestellungen abarbeiten.");return}
+      if(restaurantOverloaded&&!testMode){setRestaurantError("Bestellannahme ist wegen Überlastung automatisch pausiert. Bitte zuerst offene Bestellungen abarbeiten.");return}
+      if(testMode){
+        const now=Date.now(),id=`test-${crypto.randomUUID()}`,items=restaurantDraftItems.map(item=>({...item,lineId:item.lineId||crypto.randomUUID()}));
+        const total=Math.round(items.reduce((sum,item)=>sum+item.price*item.quantity,0)*100)/100;
+        const testOrder:RestaurantOrder={id,tableId:table.id,tableLabel:table.label,items,total,status:"new",note:restaurantOrderNote,createdBy:currentAuthUser?.id,createdByName:currentAuthUser?.displayName,assignedTo:currentAuthUser?.id,assignedToName:currentAuthUser?.displayName,orderType:restaurantOrderType,guestCount:restaurantGuestCount,version:1,createdAt:now,updatedAt:now,unread:false};
+        setRestaurantOrders(current=>[...current,testOrder]);setRestaurantPaidByTable(current=>({...current,[table.id]:0}));setRestaurantDraftItems([]);setRestaurantOrderNote("");setRestaurantDraftModifier("");setNotice(`TESTMODUS · ${table.label}: Bestellung nur lokal simuliert`);return
+      }
       await restaurantAction("create_order",{tableId:table.id,tableLabel:table.label,items:restaurantDraftItems,note:restaurantOrderNote,orderType:restaurantOrderType,guestCount:restaurantGuestCount});
       setStocks(current=>{const next={...current};restaurantDraftItems.forEach(item=>{next[String(item.id)]=Math.max(0,(next[String(item.id)]??99)-item.quantity)});return next});
       setRestaurantDraftItems([]);setRestaurantOrderNote("");setRestaurantDraftModifier("");setNotice(`${table.label}: Bestellung gesendet`);await loadRestaurantState(true);
     }catch(error){setRestaurantError(error instanceof Error?error.message:"Bestellung konnte nicht gesendet werden")}finally{setRestaurantLoading(false)}
   };
   const setRestaurantOrderStatus=async(orderId:string,status:"viewed"|"preparing"|"done"|"cancelled")=>{
-    try{const order=restaurantOrders.find(row=>row.id===orderId);let managerPin="";if(status==="cancelled"&&restaurantSettings.managerPinEnabled&&currentAuthUser?.role==="employee"){managerPin=window.prompt("Manager-PIN für Storno:","")||"";if(!managerPin)return}await restaurantAction("set_status",{orderId,status,expectedVersion:order?.version||0,managerPin});if(status==="cancelled"&&order){setStocks(current=>{const next={...current};order.items.forEach(item=>{next[String(item.id)]=(next[String(item.id)]??0)+item.quantity});return next})}await loadRestaurantState(true)}catch(error){setRestaurantError(error instanceof Error?error.message:"Status konnte nicht geändert werden")}
+    try{
+      const order=restaurantOrders.find(row=>row.id===orderId);
+      if(orderId.startsWith("test-")){
+        setRestaurantOrders(current=>status==="cancelled"?current.filter(row=>row.id!==orderId):current.map(row=>row.id===orderId?{...row,status,updatedAt:Date.now(),version:(row.version||1)+1}:row));
+        setNotice(`TESTMODUS · Status ${status} lokal geändert`);return
+      }
+      let managerPin="";if(status==="cancelled"&&restaurantSettings.managerPinEnabled&&currentAuthUser?.role==="employee"){managerPin=window.prompt("Manager-PIN für Storno:","")||"";if(!managerPin)return}
+      await restaurantAction("set_status",{orderId,status,expectedVersion:order?.version||0,managerPin});
+      if(status==="cancelled"&&order){setStocks(current=>{const next={...current};order.items.forEach(item=>{next[String(item.id)]=(next[String(item.id)]??0)+item.quantity});return next})}
+      await loadRestaurantState(true)
+    }catch(error){setRestaurantError(error instanceof Error?error.message:"Status konnte nicht geändert werden")}
   };
-  const setRestaurantItemStatus=async(orderId:string,lineId:string,status:"new"|"preparing"|"done")=>{try{await restaurantAction("set_item_status",{orderId,lineId,status});await loadRestaurantState(true)}catch(error){setRestaurantError(error instanceof Error?error.message:"Artikelstatus konnte nicht geändert werden")}};
+  const setRestaurantItemStatus=async(orderId:string,lineId:string,status:"new"|"preparing"|"done")=>{
+    try{
+      if(orderId.startsWith("test-")){
+        setRestaurantOrders(current=>current.map(order=>order.id===orderId?{...order,items:order.items.map(item=>(item.lineId||String(item.id))===lineId?{...item,itemStatus:status}:item),status:status==="done"&&order.items.every(item=>(item.lineId||String(item.id))===lineId||item.itemStatus==="done")?"done":status==="preparing"?"preparing":order.status,updatedAt:Date.now()}:order));return
+      }
+      await restaurantAction("set_item_status",{orderId,lineId,status});await loadRestaurantState(true)
+    }catch(error){setRestaurantError(error instanceof Error?error.message:"Artikelstatus konnte nicht geändert werden")}
+  };
   const transferRestaurantTable=async(mode:"transfer_table"|"merge_tables")=>{if(!restaurantSelectedTable||!restaurantTransferTarget||!restaurantLayout)return;const target=restaurantLayout.elements.find(e=>e.id===restaurantTransferTarget&&e.type==="table");if(!target)return;try{await restaurantAction(mode,{fromTableId:restaurantSelectedTable,toTableId:target.id,toTableLabel:target.label});setRestaurantSelectedTable(target.id);setRestaurantTransferTarget("");setNotice(mode==="merge_tables"?"Tische zusammengelegt":"Bestellung auf anderen Tisch verschoben");await loadRestaurantState(true)}catch(error){setRestaurantError(error instanceof Error?error.message:"Tisch konnte nicht verschoben werden")}};
   const takeOverRestaurantTable=async()=>{if(!restaurantSelectedTable)return;try{await restaurantAction("assign_table",{tableId:restaurantSelectedTable,userId:currentAuthUser?.id,userName:currentAuthUser?.displayName});await loadRestaurantState(true)}catch(error){setRestaurantError(error instanceof Error?error.message:"Tisch konnte nicht übernommen werden")}};
   const createRestaurantMenuProduct=(event:FormEvent)=>{
@@ -1028,15 +1295,27 @@ export default function Home(){
     const total=restaurantSplitPayAmount(),tip=Math.max(0,Number(restaurantTip.replace(",","."))||0),given=restaurantPayMode==="Bar"?Number(restaurantCash.replace(",","."))||0:total+tip;
     if(total<=0){setRestaurantError("Bitte einen gültigen Teilbetrag oder Artikel auswählen.");return}
     if(restaurantPayMode==="Bar"&&given<total+tip){setRestaurantError("Der gegebene Bargeldbetrag ist zu klein.");return}
+    const snapshot=restaurantSplitSnapshot();
+    const makeReceipt=(paidTotal:number,change:number,test=false)=>{
+      const receiptItems:CartItem[]=(snapshot.length?snapshot:openOrders.flatMap(order=>order.items)).map((item:any,index:number)=>({id:Number(item.id)||-(Date.now()+index),name:item.name,price:Number(item.price)||0,quantity:Number(item.quantity)||1,unit:item.unit||"Stück",icon:item.icon||"🍽️",category:"Restaurant",barcode:String(item.id||index),color:"#eef4f7",image:item.image,storeType:"Restaurant"}));
+      if(restaurantSplitMode==="amount")receiptItems.splice(0,receiptItems.length,{id:-Date.now(),name:`Teilzahlung ${table.label}`,price:paidTotal,quantity:1,unit:"Betrag",icon:"€",category:"Restaurant",barcode:String(Date.now()),color:"#eef4f7",storeType:"Restaurant"});
+      const now=Date.now(),number=String(now).slice(-8);
+      if(tip>0)receiptItems.push({id:-now-1,name:"Trinkgeld",price:tip,quantity:1,unit:"",icon:"♥",category:"Restaurant",barcode:`TIP-${now}`,color:"#fff4d8",storeType:"Restaurant"});
+      return {id:crypto.randomUUID(),barcode:`7${now}`,items:receiptItems,total:paidTotal+tip,tax:paidTotal-paidTotal/1.19,payment:restaurantPayMode,given:restaurantPayMode==="Bar"?given:undefined,change:restaurantPayMode==="Bar"?change:undefined,date:new Date(now).toLocaleString("de-DE"),createdAt:now,number,kind:"sale",storeType:"Restaurant",note:`${table.label} · ${restaurantSplitMode==="full"?"Gesamtrechnung":"Teilrechnung"}${tip?` · Trinkgeld ${money(tip)}`:""}${test?" · TESTMODUS – nicht gespeichert":""}`} as Receipt;
+    };
+    if(testMode){
+      if(openOrders.some(order=>!order.id.startsWith("test-"))){setRestaurantError("Im Testmodus können nur Testbestellungen bezahlt werden. Erstelle zuerst eine Testbestellung.");return}
+      const change=restaurantPayMode==="Bar"?Math.max(0,Math.round((given-total-tip)*100)/100):0;
+      const next=makeReceipt(total,change,true);setReceipt(next);setCustomerFinalReceipt(next);
+      setRestaurantPaidByTable(current=>{const paid=(current[restaurantSelectedTable]||0)+total;return{...current,[restaurantSelectedTable]:paid}});
+      const remaining=Math.max(0,restaurantDueFor(restaurantSelectedTable)-total);
+      if(remaining<=.005)setRestaurantOrders(current=>current.filter(order=>order.tableId!==restaurantSelectedTable||!order.id.startsWith("test-")));
+      setRestaurantPayMode(null);setRestaurantCash("");setRestaurantTip("");setRestaurantSplitAmount("");setRestaurantSplitLines([]);setNotice(`TESTMODUS · ${table.label} Zahlung simuliert – nichts gespeichert`);return
+    }
     try{
       setRestaurantLoading(true);
-      const snapshot=restaurantSplitSnapshot();
       const result=await restaurantSync(restaurantSplitMode==="full"?"pay_table":"pay_split",{storeName:restaurantStoreName,tableId:restaurantSelectedTable,tableLabel:table.label,payment:restaurantPayMode,given,tipAmount:tip,splitMode:restaurantSplitMode,amount:total,snapshot});
-      const receiptItems:CartItem[]=(snapshot.length?snapshot:openOrders.flatMap(order=>order.items)).map((item:any,index:number)=>({id:Number(item.id)||-(Date.now()+index),name:item.name,price:Number(item.price)||0,quantity:Number(item.quantity)||1,unit:item.unit||"Stück",icon:item.icon||"🍽️",category:"Restaurant",barcode:String(item.id||index),color:"#eef4f7",image:item.image,storeType:"Restaurant"}));
-      if(restaurantSplitMode==="amount")receiptItems.splice(0,receiptItems.length,{id:-Date.now(),name:`Teilzahlung ${table.label}`,price:total,quantity:1,unit:"Betrag",icon:"€",category:"Restaurant",barcode:String(Date.now()),color:"#eef4f7",storeType:"Restaurant"});
-      const now=Date.now(),number=String(now).slice(-8),paidTotal=Number(result.total)||total,change=Number(result.change)||0;
-      if(tip>0)receiptItems.push({id:-now-1,name:"Trinkgeld",price:tip,quantity:1,unit:"",icon:"♥",category:"Restaurant",barcode:`TIP-${now}`,color:"#fff4d8",storeType:"Restaurant"});
-      const next:Receipt={id:crypto.randomUUID(),barcode:`7${now}`,items:receiptItems,total:paidTotal+tip,tax:paidTotal-paidTotal/1.19,payment:restaurantPayMode,given:restaurantPayMode==="Bar"?given:undefined,change:restaurantPayMode==="Bar"?change:undefined,date:new Date(now).toLocaleString("de-DE"),createdAt:now,number,kind:"sale",storeType:"Restaurant",note:`${table.label} · ${restaurantSplitMode==="full"?"Gesamtrechnung":"Teilrechnung"}${tip?` · Trinkgeld ${money(tip)}`:""}`};
+      const paidTotal=Number(result.total)||total,change=Number(result.change)||0,next=makeReceipt(paidTotal,change,false);
       persistReceipt(next);setReceipt(next);setCustomerFinalReceipt(next);setSales(value=>value+paidTotal+tip);setTransactions(value=>value+1);setRestaurantPayMode(null);setRestaurantCash("");setRestaurantTip("");setRestaurantSplitAmount("");setRestaurantSplitLines([]);setNotice(`${table.label} bezahlt · ${money(paidTotal)}${tip?` + ${money(tip)} Trinkgeld`:""}`);await loadRestaurantState(true);
     }catch(error){setRestaurantError(error instanceof Error?error.message:"Zahlung konnte nicht abgeschlossen werden")}finally{setRestaurantLoading(false)}
   };
@@ -1491,6 +1770,92 @@ export default function Home(){
     <div className="event-duplicate-actions"><button onClick={dismissDuplicateEvent}>Nicht nochmal</button><button className="danger-allow" onClick={()=>redeemEvent(duplicateEvent,true)}>Trotzdem erneut einlösen</button></div>
   </section></div>:null;
 
+
+  const globalStatusBanner=(!browserOnline||testMode)?<div className={`global-mode-banner ${!browserOnline?"offline":""} ${testMode?"test":""}`}>
+    {!browserOnline&&<span><b>● OFFLINE</b> · Kasse arbeitet lokal. Restaurant-Aktionen werden synchronisiert, sobald Internet zurück ist.</span>}
+    {testMode&&<span><b>🧪 TESTMODUS</b> · Verkäufe, Rückgaben und Test-Restaurantbestellungen verändern keinen echten Umsatz oder Lagerbestand.</span>}
+    <button onClick={()=>void openOpsCenter("system")}>System öffnen</button>
+  </div>:null;
+
+  const opsSystemButton=<button className={`ops-open-button ${opsUnreadCount?"has-alerts":""}`} onClick={()=>void openOpsCenter("overview")}>🛠 System{opsUnreadCount>0&&<b>{Math.min(99,opsUnreadCount)}</b>}</button>;
+
+  const opsCenterModal=showOpsCenter?<div className="modal-backdrop ops-center-backdrop"><section className="ops-center-modal">
+    <button className="modal-close" onClick={()=>setShowOpsCenter(false)}>×</button>
+    <div className="ops-center-head"><div><span className="modal-kicker">KASSENSPIEL {KASSENSPIEL_VERSION}</span><h2>Systemzentrale</h2><p>Einrichtung, Backups, Benachrichtigungen, Papierkorb, Testmodus und Systemcheck.</p></div><div className={`ops-online-chip ${browserOnline?"online":"offline"}`}><i/>{browserOnline?"ONLINE":"OFFLINE"}</div></div>
+    <nav className="ops-tabs">
+      <button className={opsTab==="overview"?"active":""} onClick={()=>setOpsTab("overview")}>Übersicht</button>
+      {canManageAccounts&&<button className={opsTab==="setup"?"active":""} onClick={()=>setOpsTab("setup")}>Einrichtung</button>}
+      <button className={opsTab==="backups"?"active":""} onClick={()=>setOpsTab("backups")}>Backups</button>
+      <button className={opsTab==="trash"?"active":""} onClick={()=>setOpsTab("trash")}>Papierkorb {opsTrash.length>0&&<b>{opsTrash.length}</b>}</button>
+      <button className={opsTab==="notifications"?"active":""} onClick={()=>setOpsTab("notifications")}>Meldungen {opsUnreadCount>0&&<b>{Math.min(99,opsUnreadCount)}</b>}</button>
+      <button className={opsTab==="system"?"active":""} onClick={()=>setOpsTab("system")}>Systemcheck</button>
+    </nav>
+    {opsError&&<div className="ops-error">{opsError}<button onClick={()=>setOpsError("")}>×</button></div>}
+
+    {opsTab==="overview"&&<div className="ops-panel">
+      <div className="ops-metric-grid">
+        <article><span>↗</span><small>Umsatz heute</small><strong>{money(todayReceiptSales+todayRestaurantRevenue)}</strong><em>Kasse + Restaurant</em></article>
+        <article><span>▤</span><small>Bons heute</small><strong>{todayReceipts.length}</strong><em>{todayReturns} Rückgabe{todayReturns===1?"":"n"}</em></article>
+        <article><span>🍽️</span><small>Offene Restaurant-Tische</small><strong>{new Set(restaurantOrders.map(order=>order.tableId)).size}</strong><em>{restaurantOrders.length} Bestellungen</em></article>
+        <article><span>♥</span><small>Trinkgeld heute</small><strong>{money(todayTips)}</strong><em>{todayRestaurantPayments.length} Gastro-Zahlungen</em></article>
+      </div>
+      <div className="ops-overview-columns">
+        <section><h3>Heute am stärksten</h3>{todayTopItems.length?<div className="ops-top-items">{todayTopItems.map(([name,count],index)=><div key={name}><b>{index+1}</b><span>{name}</span><strong>{count}×</strong></div>)}</div>:<p className="ops-empty">Heute noch keine Verkäufe.</p>}</section>
+        <section><h3>Aktuelle Hinweise</h3>{generatedOpsNotifications.length?<div className="ops-mini-alerts">{generatedOpsNotifications.slice(0,5).map(item=><div key={item.id} className={item.level}><b>{item.level==="error"?"!":item.level==="warning"?"⚠":"i"}</b><span><strong>{item.title}</strong><small>{item.body}</small></span></div>)}</div>:<div className="ops-all-good">✓ Keine akuten Hinweise</div>}</section>
+      </div>
+      <div className="ops-quick-actions">
+        <button onClick={()=>setOpsTab("notifications")}>🔔 Meldungen</button>
+        <button onClick={()=>setOpsTab("system")}>✓ Systemcheck</button>
+        {canManageAccounts&&<button onClick={()=>setOpsTab("backups")}>⟳ Backup</button>}
+        <button onClick={()=>setTestMode(value=>!value)} className={testMode?"active-test":""}>{testMode?"🧪 Testmodus beenden":"🧪 Testmodus starten"}</button>
+      </div>
+    </div>}
+
+    {opsTab==="setup"&&canManageAccounts&&<div className="ops-panel ops-setup">
+      <div className="ops-setup-progress">{[0,1,2,3,4,5].map(step=><button key={step} className={`${step===opsSetupStep?"active":""} ${step<opsSetupStep||opsOnboarding.completed?"done":""}`} onClick={()=>setOpsSetupStep(step)}><b>{step<5?step+1:"✓"}</b><span>{["Laden","Standard","Zahlung","Drucker","Restaurant","Fertig"][step]}</span></button>)}</div>
+      {opsSetupStep===0&&<section className="ops-setup-card"><span className="ops-setup-icon">🏪</span><h3>1. Laden einrichten</h3><p>Lege den Namen fest, der auf der Kasse und auf dem Bon erscheint.</p><label>Ladenname<input value={opsSetupStoreName} onChange={e=>setOpsSetupStoreName(e.target.value)} placeholder="Mein Laden"/></label><button className="primary" onClick={async()=>{const name=opsSetupStoreName.trim()||"Mein Laden";setSettings(current=>({...current,storeName:name}));setStoreDraft(name);await saveOpsOnboarding({brandDone:true},1)}}>Speichern & weiter</button></section>}
+      {opsSetupStep===1&&<section className="ops-setup-card"><span className="ops-setup-icon">▦</span><h3>2. Standard-Laden</h3><p>Welcher Bereich soll für dieses Unternehmen als Standard gelten?</p><label>Standard<select value={opsSetupDefaultStore} onChange={e=>setOpsSetupDefaultStore(e.target.value)}>{availableStoreOptions.filter(option=>option.type!=="Alle").map(option=><option key={option.type} value={option.type}>{option.icon} {option.type}</option>)}</select></label><button className="primary" onClick={async()=>{await saveOpsPayload({defaultStore:opsSetupDefaultStore});await saveOpsOnboarding({storeDone:true},2)}}>Speichern & weiter</button></section>}
+      {opsSetupStep===2&&<section className="ops-setup-card"><span className="ops-setup-icon">💳</span><h3>3. Zahlungen & Bon</h3><p>Aktuelle Regel für <b>{opsSetupDefaultStore}</b>: {getStoreRule(opsSetupDefaultStore).cardPayment?"Bar + Karte":"nur Bar"} · Barcode {getStoreRule(opsSetupDefaultStore).receiptBarcode?"an":"aus"} · Bon-QR {getStoreRule(opsSetupDefaultStore).receiptQr?"an":"aus"}.</p><div className="ops-setup-actions"><button onClick={openStoreRules}>Laden-Regeln öffnen</button><button className="primary" onClick={()=>void saveOpsOnboarding({paymentDone:true},3)}>Weiter</button></div></section>}
+      {opsSetupStep===3&&<section className="ops-setup-card"><span className="ops-setup-icon">🖨️</span><h3>4. Drucker-Zuordnung</h3><p>Die Browser-Kasse merkt sich drei logische Druckziele. Der tatsächliche Druck läuft über den Druckdialog des Geräts.</p><label>Druckmodus<select value={opsPrinterDraft.printMode} onChange={e=>setOpsPrinterDraft({...opsPrinterDraft,printMode:e.target.value as "browser"|"disabled"})}><option value="browser">Browser-Druck</option><option value="disabled">Druck deaktiviert</option></select></label><div className="ops-printer-grid"><label>Kundenbon<input value={opsPrinterDraft.customerPrinter} onChange={e=>setOpsPrinterDraft({...opsPrinterDraft,customerPrinter:e.target.value})}/><button type="button" onClick={()=>testLogicalPrinter(opsPrinterDraft.customerPrinter,"KUNDENBON")}>Testdruck</button></label><label>Küche<input value={opsPrinterDraft.kitchenPrinter} onChange={e=>setOpsPrinterDraft({...opsPrinterDraft,kitchenPrinter:e.target.value})}/><button type="button" onClick={()=>testLogicalPrinter(opsPrinterDraft.kitchenPrinter,"KÜCHENBON")}>Testdruck</button></label><label>Bar<input value={opsPrinterDraft.barPrinter} onChange={e=>setOpsPrinterDraft({...opsPrinterDraft,barPrinter:e.target.value})}/><button type="button" onClick={()=>testLogicalPrinter(opsPrinterDraft.barPrinter,"BARBON")}>Testdruck</button></label></div><button className="primary" onClick={async()=>{await saveOpsPayload(opsPrinterDraft);await saveOpsOnboarding({printerDone:true},4)}}>Speichern & weiter</button></section>}
+      {opsSetupStep===4&&<section className="ops-setup-card"><span className="ops-setup-icon">🍽️</span><h3>5. Restaurant</h3>{availableStoreOptions.some(option=>option.type==="Restaurant")?<><p>Restaurant ist freigegeben. Du kannst einen manuellen Raumplan oder den RoomPlan/LiDAR-Workflow nutzen.</p><div className="ops-setup-actions"><button onClick={()=>{setShowOpsCenter(false);setStoreType("Restaurant");setNotice("Restaurant-Einrichtung geöffnet")}}>Restaurant jetzt öffnen</button><button className="primary" onClick={()=>void saveOpsOnboarding({restaurantDone:true},5)}>Später / weiter</button></div></>:<><p>Restaurant ist für diese Firma nicht freigegeben. Dieser Schritt kann übersprungen werden.</p><button className="primary" onClick={()=>void saveOpsOnboarding({restaurantDone:true},5)}>Weiter</button></>}</section>}
+      {opsSetupStep===5&&<section className="ops-setup-card final"><span className="ops-setup-icon">✓</span><h3>Kassenspiel ist bereit</h3><p>Nach Abschluss wird sofort eine zusätzliche Sicherung erstellt. Das tägliche Server-Backup läuft unabhängig davon automatisch.</p><button className="primary" disabled={opsLoading} onClick={()=>void finishOpsSetup()}>Einrichtung abschließen</button></section>}
+    </div>}
+
+    {opsTab==="backups"&&<div className="ops-panel">
+      <div className="ops-section-head"><div><h3>Backups & Wiederherstellung</h3><p>Supabase erstellt täglich automatisch eine Serversicherung und behält die letzten 14 automatischen Backups je Firma.</p></div>{canManageAccounts&&<div className="ops-backup-create"><input value={opsBackupLabel} onChange={e=>setOpsBackupLabel(e.target.value)} placeholder="Optionaler Name"/><button disabled={opsLoading} onClick={()=>void createOpsBackup(false)}>＋ Backup jetzt</button></div>}</div>
+      <div className="ops-backup-list">{opsBackups.length?opsBackups.map(backup=><article key={backup.id}><span>{backup.isAuto?"⟳":"▣"}</span><div><strong>{backup.label}</strong><small>{new Date(backup.createdAt).toLocaleString("de-DE")} · {backup.isAuto?"automatisch":backup.createdByName||"manuell"}</small></div>{canManageAccounts&&<button disabled={opsRestoreBusy===backup.id} onClick={()=>void restoreOpsBackup(backup.id)}>{opsRestoreBusy===backup.id?"Wird geladen …":"Wiederherstellen"}</button>}</article>):<div className="ops-empty">Noch kein Backup sichtbar.</div>}</div>
+      <button className="ops-export-button" onClick={downloadOpsSnapshot}>↓ Zusätzlich JSON-Export herunterladen</button>
+    </div>}
+
+    {opsTab==="trash"&&<div className="ops-panel">
+      <div className="ops-section-head"><div><h3>Papierkorb</h3><p>Eigene Produkte und gelöschte Raumplan-Elemente landen hier zuerst. Einträge bleiben 30 Tage markiert.</p></div></div>
+      <div className="ops-trash-list">{opsTrash.length?opsTrash.map(item=><article key={item.id}><span>{item.entityType==="product"?"📦":item.entityType==="restaurant_element"?"▦":"🗑"}</span><div><strong>{item.label||item.entityType}</strong><small>{item.storeName||"Firma"} · gelöscht {new Date(item.deletedAt).toLocaleString("de-DE")}{item.deletedByName?` von ${item.deletedByName}`:""}</small></div><button disabled={opsRestoreBusy===item.id} onClick={()=>void restoreOpsTrash(item)}>Wiederherstellen</button>{canManageAccounts&&<button className="danger" disabled={opsRestoreBusy===item.id} onClick={()=>void deleteOpsTrashForever(item.id)}>Endgültig</button>}</article>):<div className="ops-empty">Papierkorb ist leer.</div>}</div>
+    </div>}
+
+    {opsTab==="notifications"&&<div className="ops-panel">
+      <div className="ops-section-head"><div><h3>Benachrichtigungszentrale</h3><p>Restaurant, Reservierungen, Lager, Offline-Zustand und Systemmeldungen an einem Ort.</p></div></div>
+      <div className="ops-notification-list">
+        {generatedOpsNotifications.map(item=><article key={item.id} className={`generated ${item.level}`}><span>{item.level==="error"?"!":item.level==="warning"?"⚠":"i"}</span><div><strong>{item.title}</strong><p>{item.body}</p><small>Live-Hinweis</small></div></article>)}
+        {opsNotifications.map(item=><article key={item.id} className={`${item.level} ${item.read?"read":""}`}><span>{item.level==="error"?"!":item.level==="warning"?"⚠":item.level==="success"?"✓":"i"}</span><div><strong>{item.title}</strong><p>{item.body}</p><small>{new Date(item.createdAt).toLocaleString("de-DE")}</small></div>{!item.read&&<button onClick={()=>void markOpsNotificationRead(item.id)}>Gelesen</button>}</article>)}
+        {!generatedOpsNotifications.length&&!opsNotifications.length&&<div className="ops-all-good">✓ Keine Meldungen</div>}
+      </div>
+    </div>}
+
+    {opsTab==="system"&&<div className="ops-panel">
+      <div className="ops-system-top">
+        <section><h3>Alles funktioniert?</h3><p>Prüft die wichtigsten Kassenspiel-Dienste direkt gegen Supabase.</p><button className="primary" disabled={opsLoading} onClick={()=>void runOpsSystemCheck()}>{opsLoading?"Prüfung läuft …":"✓ Systemcheck starten"}</button></section>
+        <section className={`ops-test-card ${testMode?"active":""}`}><h3>🧪 Testmodus</h3><p>Testverkäufe und Test-Restaurantbestellungen verändern keinen echten Umsatz oder Lagerbestand.</p><button onClick={()=>setTestMode(value=>!value)}>{testMode?"Testmodus beenden":"Testmodus starten"}</button></section>
+      </div>
+      {opsChecks.length>0&&<div className="ops-check-list">{opsChecks.map(check=><article key={check.name} className={check.ok?"ok":"bad"}><span>{check.ok?"✓":"!"}</span><div><strong>{check.label}</strong><small>{check.ok?(check.warning||`${check.latencyMs??0} ms`):(check.error||"Fehler")}</small></div></article>)}</div>}
+      <div className="ops-system-grid">
+        <section><h3>🖨️ Drucker</h3><p><b>Kunden:</b> {opsPayload.customerPrinter||"Browser-Drucker"}<br/><b>Küche:</b> {opsPayload.kitchenPrinter||"Küchendrucker"}<br/><b>Bar:</b> {opsPayload.barPrinter||"Bar-Drucker"}</p><button onClick={()=>setOpsTab("setup")}>Drucker einrichten</button></section>
+        <section><h3>⟳ Backup</h3><p>{lastOpsBackup?`Letztes Backup: ${new Date(lastOpsBackup.createdAt).toLocaleString("de-DE")}`:"Noch kein Backup geladen."}</p><button onClick={()=>setOpsTab("backups")}>Backups öffnen</button></section>
+        <section><h3>📱 Gerät</h3><p>{typeof navigator!=="undefined"?(navigator.platform||"Browser"):"Browser"}<br/>{browserOnline?"Internet verbunden":"Keine Verbindung"}</p><small>Version {KASSENSPIEL_VERSION}</small></section>
+        <section><h3>🔐 Sicherheit</h3><p>Firmenrechte, Manager-PIN, Aktivitätsprotokoll und serverseitig getrennte Daten bleiben aktiv.</p><small>{currentAuthUser?.role==="superadmin"?"Groß-Admin":currentAuthUser?.role==="company_admin"?"Firmen-Admin":"Mitarbeiter"}</small></section>
+      </div>
+    </div>}
+  </section></div>:null;
+
   if(!loggedIn)return <main className="login-page"><section className="login-card auth-login-card"><div className="login-brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Supermarkt-Kassensimulator</small></div></div>{authView==="login"&&<><div className="login-copy"><span>GESCHÜTZTER KASSENBEREICH</span><h1>An der Kasse anmelden</h1><p>Melde dich mit deinem Kassenkonto an.</p></div><form onSubmit={login}><label>Benutzername<input autoFocus value={username} onChange={e=>setUsername(e.target.value)} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Passwort"/></label>{loginError&&<p className="login-error">{loginError}</p>}{authNotice&&<p className="login-success">{authNotice}</p>}<button>Anmelden →</button></form><div className="auth-login-actions"><button onClick={()=>{setAuthView("employee");setLoginError("");setAuthNotice("")}}>Mitarbeiter registrieren</button></div></>}{authView==="company"&&<><div className="login-copy"><span>FIRMENKONTO</span><h1>Firma registrieren</h1><p>Erstellt eine Firma mit einem eigenen Firmen-Admin.</p></div><form onSubmit={registerCompany}><label>Firmenname<input autoFocus value={companySignup.companyName} onChange={e=>setCompanySignup({...companySignup,companyName:e.target.value})} placeholder="z. B. Yildiz Markt"/></label><label>Name des Firmen-Admins<input value={companySignup.displayName} onChange={e=>setCompanySignup({...companySignup,displayName:e.target.value})} placeholder="Vor- und Nachname"/></label><label>Benutzername<input value={companySignup.username} onChange={e=>setCompanySignup({...companySignup,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={companySignup.password} onChange={e=>setCompanySignup({...companySignup,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label>{loginError&&<p className="login-error">{loginError}</p>}<button>Firmenkonto erstellen →</button></form><button className="auth-back-button" onClick={()=>{setAuthView("login");setLoginError("")}}>← Zur Anmeldung</button></>}{authView==="employee"&&<><div className="login-copy"><span>MITARBEITERKONTO</span><h1>Mitarbeiter registrieren</h1><p>Du brauchst den Firmen-Code deines Betriebs.</p></div><form onSubmit={registerEmployee}><label>Firmen-Code<input autoFocus value={employeeSignup.companyCode} onChange={e=>setEmployeeSignup({...employeeSignup,companyCode:e.target.value.toUpperCase()})} placeholder="z. B. STAR-001"/></label><label>Name<input value={employeeSignup.displayName} onChange={e=>setEmployeeSignup({...employeeSignup,displayName:e.target.value})} placeholder="Vor- und Nachname"/></label><label>Benutzername<input value={employeeSignup.username} onChange={e=>setEmployeeSignup({...employeeSignup,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={employeeSignup.password} onChange={e=>setEmployeeSignup({...employeeSignup,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label>{loginError&&<p className="login-error">{loginError}</p>}<button>Mitarbeiterkonto erstellen →</button></form><button className="auth-back-button" onClick={()=>{setAuthView("login");setLoginError("")}}>← Zur Anmeldung</button></>}</section></main>;
 
   if(showCustomerMode)return <main className="customer-display-page customer-display-inline">
@@ -1572,7 +1937,7 @@ export default function Home(){
     </div>
   </main>;
 
-  if(!storeType)return <main className="store-select-page"><section className="store-select-card"><div className="login-brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Wähle dein Geschäft</small></div></div><span className="modal-kicker">SPIEL STARTEN</span><h1>Welche Kasse möchtest du öffnen?</h1><p>Jeder Laden hat ein eigenes Sortiment. „Alle“ enthält alle Produkte gemeinsam.</p><button className="store-live-customer-button" onClick={openCustomerDisplay}>📺 Kundenansicht auf diesem Gerät</button><button className="store-ad-manager-button" onClick={openAdManager}>🎬 Werbung verwalten</button><small className="store-live-customer-help">Mit demselben Konto auf einem zweiten Handy anmelden und hier öffnen. Die Kasse auf dem anderen Gerät wird live angezeigt.</small><div className="store-choice-grid">{availableStoreOptions.map(option=>{const isEvent=option.type==="Event";const count=isEvent?eventScanHistory.length:option.type==="Alle"?allProducts.length:allProducts.filter(p=>p.storeType===option.type).length;return <button key={option.type} onClick={()=>{setStoreType(option.type);setCategory("Alle");setNotice(`${option.type} geöffnet`)}}><span>{option.icon}</span><strong>{option.type}</strong><small>{option.description}<br/><b>{count} {isEvent?"Tickets":"Produkte"}</b>{!isEvent&&<><br/><em>{getStoreRule(option.type).cardPayment?"💳 Karte erlaubt":"💶 Nur Barzahlung"}</em></>}</small></button>})}{canCreateCustomStore&&<button className="create-store-choice" onClick={async()=>{const name=window.prompt("Wie soll der neue Laden heißen?","")?.trim();if(!name)return;if(allStoreOptions.some(s=>s.type.toLowerCase()===name.toLowerCase())){setNotice("Diesen Laden gibt es bereits");return}try{if(currentAuthUser?.role!=="superadmin"){const result=await companyAdminSync("add_company_store",{name});applyAuthPayload(result);try{const permissions=await companyAdminSync("get_permissions");if(Array.isArray(permissions.companies))setAuthCompanies(permissions.companies)}catch{}}const next={type:name,icon:"＋",description:"Eigener Laden · startet mit 0 Produkten"};setCustomStores(current=>[...current,next]);setStoreType(name);setCategory("Alle");setNotice(`${name} erstellt · 0 Produkte`)}catch(error){setNotice(error instanceof Error?error.message:"Laden konnte nicht erstellt werden")}}}><span>＋</span><strong>Neuen Laden erstellen</strong><small>Eigener Laden · startet mit 0 Produkten</small></button>}</div><button className="store-logout" onClick={logout}>Zurück zur Anmeldung</button></section></main>;
+  if(!storeType)return <main className="store-select-page">{globalStatusBanner}{opsCenterModal}<section className="store-select-card"><div className="login-brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Wähle dein Geschäft</small></div></div><span className="modal-kicker">SPIEL STARTEN</span><h1>Welche Kasse möchtest du öffnen?</h1><p>Jeder Laden hat ein eigenes Sortiment. „Alle“ enthält alle Produkte gemeinsam.</p><button className="store-live-customer-button" onClick={openCustomerDisplay}>📺 Kundenansicht auf diesem Gerät</button><button className="store-ad-manager-button" onClick={openAdManager}>🎬 Werbung verwalten</button><button className="store-system-button" onClick={()=>void openOpsCenter("overview")}>🛠 System & Einrichtung{opsUnreadCount>0&&<b>{Math.min(99,opsUnreadCount)}</b>}</button><small className="store-live-customer-help">Mit demselben Konto auf einem zweiten Handy anmelden und hier öffnen. Die Kasse auf dem anderen Gerät wird live angezeigt.</small><div className="store-choice-grid">{availableStoreOptions.map(option=>{const isEvent=option.type==="Event";const count=isEvent?eventScanHistory.length:option.type==="Alle"?allProducts.length:allProducts.filter(p=>p.storeType===option.type).length;return <button key={option.type} onClick={()=>{setStoreType(option.type);setCategory("Alle");setNotice(`${option.type} geöffnet`)}}><span>{option.icon}</span><strong>{option.type}</strong><small>{option.description}<br/><b>{count} {isEvent?"Tickets":"Produkte"}</b>{!isEvent&&<><br/><em>{getStoreRule(option.type).cardPayment?"💳 Karte erlaubt":"💶 Nur Barzahlung"}</em></>}</small></button>})}{canCreateCustomStore&&<button className="create-store-choice" onClick={async()=>{const name=window.prompt("Wie soll der neue Laden heißen?","")?.trim();if(!name)return;if(allStoreOptions.some(s=>s.type.toLowerCase()===name.toLowerCase())){setNotice("Diesen Laden gibt es bereits");return}try{if(currentAuthUser?.role!=="superadmin"){const result=await companyAdminSync("add_company_store",{name});applyAuthPayload(result);try{const permissions=await companyAdminSync("get_permissions");if(Array.isArray(permissions.companies))setAuthCompanies(permissions.companies)}catch{}}const next={type:name,icon:"＋",description:"Eigener Laden · startet mit 0 Produkten"};setCustomStores(current=>[...current,next]);setStoreType(name);setCategory("Alle");setNotice(`${name} erstellt · 0 Produkte`)}catch(error){setNotice(error instanceof Error?error.message:"Laden konnte nicht erstellt werden")}}}><span>＋</span><strong>Neuen Laden erstellen</strong><small>Eigener Laden · startet mit 0 Produkten</small></button>}</div><button className="store-logout" onClick={logout}>Zurück zur Anmeldung</button></section></main>;
 
   if(storeType==="Restaurant"){
     const layout=restaurantEditing?restaurantLayoutDraft:restaurantLayout;
@@ -1584,8 +1949,8 @@ export default function Home(){
     const selectedTotal=restaurantSelectedTable?restaurantDueFor(restaurantSelectedTable):0;
     const filteredRestaurantProducts=restaurantProducts.filter(product=>{const q=restaurantOrderSearch.trim().toLowerCase();return !q||product.name.toLowerCase().includes(q)||product.category.toLowerCase().includes(q)});
     const draftTotal=Math.round(restaurantDraftItems.reduce((sum,item)=>sum+item.price*item.quantity,0)*100)/100;
-    return <main className="restaurant-shell">
-      <header className="topbar restaurant-topbar"><div className="brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>RESTAURANT</strong><small>{settings.storeName} · Live-Tischplan</small></div></div><div className={`restaurant-live-pill ${restaurantUnreadCount?"has-unread":""} ${!restaurantOnline?"offline":""}`}>{!restaurantOnline?<>● OFFLINE · {restaurantOfflineQueue.length} wartet</>:restaurantUnreadCount?<><b>{restaurantUnreadCount}</b> neue Bestellung{restaurantUnreadCount===1?"":"en"}</>:"● LIVE"}</div><div className="header-actions"><button onClick={()=>{setRestaurantToolsTab("kitchen");setShowRestaurantTools(true)}}>🍳 Küche</button><button onClick={()=>{setRestaurantToolsTab("reservations");setShowRestaurantTools(true)}}>📅 Reservierungen</button><button onClick={()=>setShowPickupMonitor(true)}>📟 Abholung</button><button onClick={()=>setShowRestaurantProduct(true)}>＋ Menüartikel</button><button onClick={openAdManager}>📺 Werbung</button><button onClick={()=>{setRestaurantToolsTab("system");setShowRestaurantTools(true)}}>⚙ Restaurant Ultra</button>{restaurantLayout&&<button onClick={beginRestaurantManual}>✎ Raum bearbeiten</button>}{canManageAccounts&&<button onClick={openStoreRules}>⚙ Laden-Regeln</button>}<button onClick={()=>setStoreType(null)}>Laden wechseln</button>{canManageAccounts&&<button onClick={()=>{setShowAccountManager(true);setAuthNotice("")}}>👥 Konten</button>}<button onClick={logout}>Abmelden</button></div></header>
+    return <main className="restaurant-shell">{globalStatusBanner}{opsCenterModal}
+      <header className="topbar restaurant-topbar"><div className="brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>RESTAURANT</strong><small>{settings.storeName} · Live-Tischplan</small></div></div><div className={`restaurant-live-pill ${restaurantUnreadCount?"has-unread":""} ${!restaurantOnline?"offline":""}`}>{!restaurantOnline?<>● OFFLINE · {restaurantOfflineQueue.length} wartet</>:restaurantUnreadCount?<><b>{restaurantUnreadCount}</b> neue Bestellung{restaurantUnreadCount===1?"":"en"}</>:"● LIVE"}</div><div className="header-actions"><button onClick={()=>{setRestaurantToolsTab("kitchen");setShowRestaurantTools(true)}}>🍳 Küche</button><button onClick={()=>{setRestaurantToolsTab("reservations");setShowRestaurantTools(true)}}>📅 Reservierungen</button><button onClick={()=>setShowPickupMonitor(true)}>📟 Abholung</button><button onClick={()=>setShowRestaurantProduct(true)}>＋ Menüartikel</button><button onClick={openAdManager}>📺 Werbung</button>{opsSystemButton}<button onClick={()=>{setRestaurantToolsTab("system");setShowRestaurantTools(true)}}>⚙ Restaurant Ultra</button>{restaurantLayout&&<button onClick={beginRestaurantManual}>✎ Raum bearbeiten</button>}{canManageAccounts&&<button onClick={openStoreRules}>⚙ Laden-Regeln</button>}<button onClick={()=>setStoreType(null)}>Laden wechseln</button>{canManageAccounts&&<button onClick={()=>{setShowAccountManager(true);setAuthNotice("")}}>👥 Konten</button>}<button onClick={logout}>Abmelden</button></div></header>
       {restaurantError&&<div className="restaurant-error">{restaurantError}<button onClick={()=>setRestaurantError("")}>×</button></div>}
 
       {!restaurantLayout&&!restaurantEditing?<section className="restaurant-start">
@@ -1679,8 +2044,8 @@ export default function Home(){
     </main>;
   }
 
-  if(storeType==="Event")return <main className="event-store-shell">
-    <header className="topbar event-store-topbar"><div className="brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Eventkasse · {settings.storeName}</small></div></div><div className="status-pill"><i/>{eventScanStatus||"Eventkasse bereit"}</div><div className="header-actions"><button onClick={openAdManager}>📺 Werbung</button><button onClick={()=>setStoreType(null)}>Laden wechseln</button>{canManageAccounts&&<button onClick={openStoreRules}>⚙ Laden-Regeln</button>}{canManageAccounts&&<button onClick={()=>{setShowAccountManager(true);setAuthNotice("")}}>👥 Konten</button>}<button onClick={logout}>Abmelden</button></div></header>
+  if(storeType==="Event")return <main className="event-store-shell">{globalStatusBanner}{opsCenterModal}
+    <header className="topbar event-store-topbar"><div className="brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>Eventkasse · {settings.storeName}</small></div></div><div className="status-pill"><i/>{eventScanStatus||"Eventkasse bereit"}</div><div className="header-actions"><button onClick={openAdManager}>📺 Werbung</button>{opsSystemButton}<button onClick={()=>setStoreType(null)}>Laden wechseln</button>{canManageAccounts&&<button onClick={openStoreRules}>⚙ Laden-Regeln</button>}{canManageAccounts&&<button onClick={()=>{setShowAccountManager(true);setAuthNotice("")}}>👥 Konten</button>}<button onClick={logout}>Abmelden</button></div></header>
     <section className="event-store-hero">
       <div><span className="modal-kicker">EVENTKASSE</span><h1>Tickets speichern & am Eingang einlösen</h1><p>Schritt 1: Tickets und Namen vorher speichern. Schritt 2: Beim Einlass erneut scannen. Ein Ticket kann normalerweise nur einmal eingelöst werden.</p></div>
       <div className="event-store-actions"><button className="save" onClick={()=>openEventScanner("save")}>＋ Tickets speichern</button><button className="redeem" onClick={()=>openEventScanner("redeem")}>✓ Einlass scannen</button></div>
@@ -1701,8 +2066,8 @@ export default function Home(){
     {showAccountManager&&canManageAccounts&&<div className="modal-backdrop auth-manager-backdrop"><section className="auth-manager-modal"><button className="modal-close" onClick={()=>setShowAccountManager(false)}>×</button><span className="modal-kicker">KONTOVERWALTUNG</span><h2>{currentAuthUser?.role==="superadmin"?"Alle Konten verwalten":"Mitarbeiter verwalten"}</h2><p>{currentAuthUser?.role==="superadmin"?"Groß-Admin: alle Firmen, Firmen-Admins und Mitarbeiter.":`${authCompanyName(currentAuthUser?.companyId||null)} · Firmen-Admin`}</p>{currentAuthUser?.role==="superadmin"&&<><div className="company-admin-section"><h3>＋ Firma erstellen</h3><form className="company-create-form" onSubmit={createManagedCompany}><label>Firmenname<input value={companyDraft.companyName} onChange={e=>setCompanyDraft({...companyDraft,companyName:e.target.value})} placeholder="z. B. Event GmbH"/></label><label>Firmen-Admin<input value={companyDraft.displayName} onChange={e=>setCompanyDraft({...companyDraft,displayName:e.target.value})} placeholder="Name"/></label><label>Benutzername<input value={companyDraft.username} onChange={e=>setCompanyDraft({...companyDraft,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={companyDraft.password} onChange={e=>setCompanyDraft({...companyDraft,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label><div className="company-permission-box"><strong>Welche Kassen darf die Firma benutzen?</strong><div className="company-permission-grid">{companyStoreChoices.map(option=><label key={option.type}><input type="checkbox" checked={companyDraft.allowedStores.includes(option.type)} onChange={()=>toggleCompanyDraftStore(option.type)}/><span>{option.icon} {option.type}</span></label>)}</div><label className="company-custom-name">Eigener Laden nur für diese Firma<input value={companyDraft.customStoreName} onChange={e=>setCompanyDraft({...companyDraft,customStoreName:e.target.value})} placeholder="optional, z. B. Schulkiosk"/></label><label className="company-custom-toggle"><input type="checkbox" checked={companyDraft.allowCustomStore} onChange={e=>setCompanyDraft({...companyDraft,allowCustomStore:e.target.checked})}/><span>Firma darf später weitere eigene Läden erstellen</span></label></div><button type="submit">Firma + Firmen-Admin erstellen</button></form></div><div className="company-rights-list"><h3>Firmenrechte</h3>{authCompanies.map(company=><article key={company.id}><div><strong>{company.name}</strong><small>{company.code} · {(company.allowedStores||[]).join(", ")||"keine Kasse"}</small></div><button onClick={()=>editCompanyPermissions(company)}>Rechte</button>{editingCompanyId===company.id&&<div className="company-rights-editor"><div className="company-permission-grid">{companyPermissionChoices(company).map(option=><label key={option.type}><input type="checkbox" checked={companyPermissionDraft.allowedStores.includes(option.type)} onChange={()=>togglePermissionStore(option.type)}/><span>{option.icon} {option.type}</span></label>)}</div><label className="company-custom-toggle"><input type="checkbox" checked={companyPermissionDraft.allowCustomStore} onChange={e=>setCompanyPermissionDraft({...companyPermissionDraft,allowCustomStore:e.target.checked})}/><span>Weitere eigene Läden erlauben</span></label><div className="company-rights-actions"><button onClick={saveCompanyPermissions}>Speichern</button><button onClick={()=>setEditingCompanyId(null)}>Abbrechen</button></div></div>}</article>)}</div></>}<form className="auth-create-user" onSubmit={createManagedAccount}>{currentAuthUser?.role==="superadmin"&&<label>Firma<select value={accountDraft.companyId} onChange={e=>setAccountDraft({...accountDraft,companyId:e.target.value})}><option value="">Firma auswählen</option>{authCompanies.map(c=><option value={c.id} key={c.id}>{c.name} · {c.code}</option>)}</select></label>}<label>Name<input value={accountDraft.displayName} onChange={e=>setAccountDraft({...accountDraft,displayName:e.target.value})} placeholder="Anzeigename"/></label><label>Benutzername<input value={accountDraft.username} onChange={e=>setAccountDraft({...accountDraft,username:e.target.value})} placeholder="Benutzername"/></label><label>Passwort<input type="password" value={accountDraft.password} onChange={e=>setAccountDraft({...accountDraft,password:e.target.value})} placeholder="Mindestens 4 Zeichen"/></label>{currentAuthUser?.role==="superadmin"&&<label>Rolle<select value={accountDraft.role} onChange={e=>setAccountDraft({...accountDraft,role:e.target.value as AuthRole})}><option value="employee">Mitarbeiter</option><option value="company_admin">Firmen-Admin</option></select></label>}<button type="submit">＋ Konto erstellen</button></form>{authNotice&&<p className="auth-manager-notice">{authNotice}</p>}<div className="auth-account-list">{visibleManagedUsers.filter(u=>u.id!=="global-admin").map(u=><article key={u.id}><div><strong>{u.displayName}</strong><small>@{u.username} · {u.role==="company_admin"?"Firmen-Admin":"Mitarbeiter"}{currentAuthUser?.role==="superadmin"?` · ${authCompanyName(u.companyId)}`:""}</small></div><span className={u.active?"account-active":"account-blocked"}>{u.active?"Aktiv":"Gesperrt"}</span><div className="auth-account-actions"><button onClick={()=>resetManagedPassword(u.id)}>Passwort</button><button onClick={()=>toggleManagedAccount(u.id)}>{u.active?"Sperren":"Aktivieren"}</button><button className="danger" onClick={()=>deleteManagedAccount(u.id)}>Löschen</button></div></article>)}{visibleManagedUsers.filter(u=>u.id!=="global-admin").length===0&&<p className="auth-empty">Noch keine Konten vorhanden.</p>}</div></section></div>}
   </main>;
 
-  return <main className="pos-shell">
-    <header className="topbar"><div className="brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>{storeType} · {settings.storeName}</small></div></div><div className="status-pill"><i/>{notice}</div><div className="header-actions"><span className="customer-cashier-live">● LIVE-SENDUNG</span><button className="customer-display-open" onClick={openCustomerDisplay}>▣ Kundenmodus</button><button onClick={openReceiptScanner}>▦ Bon scannen</button><button onClick={()=>setShowHistory(true)}>▤ Bons ({receiptHistory.length})</button><button onClick={openAdManager}>📺 Werbung</button><button onClick={()=>{setStoreDraft(settings.storeName);setLogoDraft(settings.logo);setShowSettings(true)}}>⚙ Bon & Laden</button>{canManageAccounts&&<button onClick={openStoreRules}>⚙ Laden-Regeln</button>}<button onClick={()=>setStoreType(null)}>Laden wechseln</button>{canManageAccounts&&<button onClick={()=>{setShowAccountManager(true);setAuthNotice("")}}>👥 Konten</button>}<button onClick={logout}>Abmelden</button></div></header>
+  return <main className="pos-shell">{globalStatusBanner}{opsCenterModal}
+    <header className="topbar"><div className="brand"><div className="brand-mark"><span/><span/><span/></div><div><strong>KASSENSPIEL</strong><small>{storeType} · {settings.storeName}</small></div></div><div className="status-pill"><i/>{notice}</div><div className="header-actions"><span className="customer-cashier-live">● LIVE-SENDUNG</span><button className="customer-display-open" onClick={openCustomerDisplay}>▣ Kundenmodus</button><button onClick={openReceiptScanner}>▦ Bon scannen</button><button onClick={()=>setShowHistory(true)}>▤ Bons ({receiptHistory.length})</button><button onClick={openAdManager}>📺 Werbung</button>{opsSystemButton}<button onClick={()=>{setStoreDraft(settings.storeName);setLogoDraft(settings.logo);setShowSettings(true)}}>⚙ Bon & Laden</button>{canManageAccounts&&<button onClick={openStoreRules}>⚙ Laden-Regeln</button>}<button onClick={()=>setStoreType(null)}>Laden wechseln</button>{canManageAccounts&&<button onClick={()=>{setShowAccountManager(true);setAuthNotice("")}}>👥 Konten</button>}<button onClick={logout}>Abmelden</button></div></header>
     <section className="dashboard-strip"><div><span className="metric-icon green">↗</span><p><small>Tagesumsatz</small><strong>{money(sales)}</strong></p></div><div><span className="metric-icon blue">▤</span><p><small>Vorgänge heute</small><strong>{transactions}</strong></p></div><div><span className="metric-icon orange">◷</span><p><small>Aktuelle Uhrzeit</small><strong>{clock}</strong></p></div><div className="dashboard-actions"><button onClick={()=>setShowHistory(true)}>▤ Käufe & Bons</button><button className="coupon-button" onClick={()=>setShowCoupons(true)}>🏷 Angebote & Coupons</button><button className="camera-product-button" onClick={()=>startScanner("new")}>▣ Barcode für Artikel</button><button className="new-product-button" onClick={openNewProductForm}>＋ Neuer Artikel</button><button onClick={()=>{setSales(0);setTransactions(0);setNotice("Neuer Kassentag gestartet")}}>↻ Neuer Kassentag</button></div></section>
     <div className="workspace"><section className="catalog-panel"><div className="scan-row"><label className="search-box"><span>⌕</span><input aria-label="Produkte suchen" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Produkt suchen …"/></label><div className="barcode-controls"><label className="barcode-box"><span>▥</span><input aria-label="Barcode oder Coupon eingeben" value={barcode} onChange={e=>setBarcode(e.target.value)} onKeyDown={e=>e.key==="Enter"&&scan()} placeholder="Barcode oder Coupon-Code"/><button onClick={scan}>Eingeben</button></label><button className="camera-scan-button" onClick={()=>startScanner("mde")} aria-label="MDE Barcode mit Kamera scannen">▣ MDE-SCAN</button></div></div><nav className="categories">{categories.map(c=><button key={c} className={category===c?"active":""} onClick={()=>setCategory(c)}>{c}</button>)}</nav><div className="product-header"><h1>Produkte</h1><span>{visibleProducts.length} Artikel</span><button onClick={openNewProductForm}>＋ Artikel erstellen</button></div><div className="product-grid">{visibleProducts.map(p=><button className="product-card" key={p.id} onClick={()=>addProduct(p)}><span className="product-visual" style={{background:p.color}}><span className="product-fallback" aria-hidden="true">{p.icon}</span>{p.image&&<img src={p.image} alt="" onError={e=>{e.currentTarget.style.display="none"}}/>}</span><span className="product-copy"><strong>{p.name}</strong><small>{p.unit} · #{p.barcode}</small><b>{money(p.price)}</b><em className={(p.stock||0)>0?"stock-ok":"stock-out"}>{(p.stock||0)>0?`${p.stock} verfügbar`:"Nicht verfügbar"}</em></span><span className="edit-product-price" role="button" tabIndex={0} title="Preis ändern" onClick={e=>{e.stopPropagation();setEditingProduct(p);setEditPrice(String(p.price).replace(".",","))}} onKeyDown={e=>{if(e.key==="Enter"){e.stopPropagation();setEditingProduct(p);setEditPrice(String(p.price).replace(".",","))}}}>✎</span><span className="add">+</span></button>)}{!visibleProducts.length&&<div className="empty-products">Kein Produkt gefunden.</div>}</div></section>
       <aside className="cart-panel"><div className="cart-title"><div><h2>Aktueller Einkauf</h2><span>{itemCount} Artikel</span></div>{cart.length>0&&<button onClick={()=>setCart([])}>Leeren</button>}</div><div className="cart-list">{cart.length===0?<div className="empty-cart"><div>🛒</div><h3>Noch keine Artikel</h3><p>Wähle links ein Produkt oder gib einen Barcode ein.</p></div>:cart.map(i=><div className="cart-item" key={i.id}><span className="cart-icon" style={{background:i.color}}><span aria-hidden="true">{i.icon}</span>{i.image&&<img src={i.image} alt="" onError={e=>{e.currentTarget.style.display="none"}}/>}</span><div className="cart-name"><strong>{i.name}</strong><small>{money(i.price)} / {i.unit}</small>{measureData(i.baseUnit||i.unit)&&<button className="measure-item-button" onClick={()=>openMeasure(i)}>⚖ Menge/Gewicht eingeben</button>}</div><div className="quantity"><button onClick={()=>changeQuantity(i.id,-1)}>−</button><b>{i.quantity}</b><button onClick={()=>changeQuantity(i.id,1)}>+</button></div><strong className="line-total">{money(i.price*i.quantity)}</strong></div>)}</div><div className="checkout"><div className="summary"><p><span>Zwischensumme</span><strong>{money(subtotal)}</strong></p><p><span>Enthaltene MwSt. (19 %)</span><span>{money(tax)}</span></p></div><div className="grand-total"><span>Gesamt</span><strong>{money(subtotal)}</strong></div>{activeStoreRule.cardPayment?<button className="pay-button" disabled={!cart.length} onClick={()=>openPayment("card")}><span>▣</span> Mit Karte zahlen</button>:<div className="card-payment-disabled"><span>▣</span><strong>Keine Kartenzahlung</strong><small>Für diesen Laden vom Admin deaktiviert</small></div>}<button className="cash-button" disabled={!cart.length} onClick={()=>openPayment("cash")}><span>€</span> Bar bezahlen</button></div></aside></div>
@@ -1734,7 +2099,7 @@ export default function Home(){
 
     {mdeProduct&&<div className="modal-backdrop mde-product-backdrop"><section className="mde-product-modal"><button className="modal-close" onClick={()=>setMdeProduct(null)}>×</button><span className="modal-kicker">MDE · PRODUKT GEFUNDEN</span><div className="mde-product-head"><div className="mde-product-image" style={{background:mdeProduct.color}}>{mdeProduct.image?<img src={mdeProduct.image} alt={mdeProduct.name}/>:mdeProduct.icon}</div><div><h2>{mdeProduct.name}</h2><strong>{money(mdeProduct.price)}</strong><small>Barcode {mdeProduct.barcode}</small></div></div><div className="mde-product-facts"><p><span>Lagerbestand</span><b>{mdeProduct.stock||0} {mdeProduct.unit}</b></p><p><span>Verfügbarkeit</span><b className={(mdeProduct.stock||0)>0?"available":"unavailable"}>{(mdeProduct.stock||0)>0?"Sofort verfügbar":"Nicht verfügbar"}</b></p><p><span>Kategorie</span><b>{mdeProduct.category}</b></p><p><span>Laden</span><b>{storeType}</b></p></div><div className="mde-product-actions"><button onClick={()=>{setMdeProduct(null);startScanner("mde")}}>▣ Nächstes Produkt</button><button className="primary" disabled={(mdeProduct.stock||0)<=0} onClick={()=>{addProduct(mdeProduct);setMdeProduct(null);setNotice(`${mdeProduct.name} zum Kunden-Einkauf hinzugefügt`)}}>＋ Zum Einkauf</button><button className="pay" disabled={!cart.length} onClick={()=>{setMdeProduct(null);openPayment(activeStoreRule.cardPayment?"card":"cash")}}>€ Jetzt bezahlen</button></div></section></div>}
 
-    {editingProduct&&<div className="modal-backdrop price-edit-backdrop"><form className="form-modal price-edit-modal" onSubmit={saveProductPrice}><button type="button" className="modal-close" onClick={()=>setEditingProduct(null)}>×</button><span className="modal-kicker">PREIS ÄNDERN</span><h2>{editingProduct.name}</h2><p>Alter Preis: <strong>{money(editingProduct.price)}</strong>. Gib den neuen Verkaufspreis ein.</p><label className="settings-name">Neuer Preis in €<input autoFocus inputMode="decimal" value={editPrice} onChange={e=>setEditPrice(e.target.value)} placeholder="z. B. 79,99"/></label><button className="save-form">Neuen Preis speichern</button></form></div>}
+    {editingProduct&&<div className="modal-backdrop price-edit-backdrop"><form className="form-modal price-edit-modal" onSubmit={saveProductPrice}><button type="button" className="modal-close" onClick={()=>setEditingProduct(null)}>×</button><span className="modal-kicker">PREIS ÄNDERN</span><h2>{editingProduct.name}</h2><p>Alter Preis: <strong>{money(editingProduct.price)}</strong>. Gib den neuen Verkaufspreis ein.</p><label className="settings-name">Neuer Preis in €<input autoFocus inputMode="decimal" value={editPrice} onChange={e=>setEditPrice(e.target.value)} placeholder="z. B. 79,99"/></label><button className="save-form">Neuen Preis speichern</button>{customProducts.some(item=>item.id===editingProduct.id)&&<button type="button" className="ops-danger-button" onClick={()=>void trashCustomProduct(editingProduct)}>🗑 Artikel in Papierkorb</button>}</form></div>}
 
     {showCoupons&&<div className="modal-backdrop coupon-backdrop"><section className="coupon-modal"><button className="modal-close" onClick={()=>{setShowCoupons(false);setCouponError("")}}>×</button><span className="modal-kicker">ANGEBOTE & COUPONS</span><h2>Rabatt-Code erstellen</h2><p>Der Code kann eingetippt oder als Barcode gescannt werden. Der Rabatt wird einmal vom Einkauf abgezogen.</p><form className="coupon-form" onSubmit={createCoupon}><label>Coupon-Code<input value={couponDraft.code} onChange={e=>setCouponDraft({...couponDraft,code:e.target.value})} placeholder="z. B. ANGEBOT5"/></label><label>Name des Angebots<input value={couponDraft.label} onChange={e=>setCouponDraft({...couponDraft,label:e.target.value})} placeholder="Sommer-Angebot"/></label><label>Rabatt in €<input inputMode="decimal" value={couponDraft.amount} onChange={e=>setCouponDraft({...couponDraft,amount:e.target.value})} placeholder="5,00"/></label>{couponError&&<p className="product-form-error">{couponError}</p>}<button className="save-form">Coupon speichern</button></form><div className="coupon-list">{coupons.length===0?<p>Noch keine Coupons erstellt.</p>:coupons.map(c=><article key={c.id}><span>🏷️</span><div><strong>{c.label}</strong><small>Code: {c.code}</small></div><b>− {money(c.amount)}</b><button onClick={()=>setCoupons(current=>current.map(item=>item.id===c.id?{...item,active:!item.active}:item))}>{c.active?"Aktiv":"Aus"}</button><button className="coupon-delete" onClick={()=>setCoupons(current=>current.filter(item=>item.id!==c.id))}>Löschen</button></article>)}</div></section></div>}
 
