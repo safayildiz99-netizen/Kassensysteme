@@ -348,3 +348,30 @@ Für einen echten Scan muss der Companion einmal über Xcode/TestFlight auf eine
 ### Unverändert
 - Der normale Produkt-Barcode-Scanner wurde nicht verändert.
 - Produktdaten, Kassenlogik, Event-Scanner, Bon-QR, RoomPlan und bisherige Rechte bleiben erhalten.
+
+## Restaurant Ultra – Komplett-Update
+- Tischwechsel und Tische zusammenlegen
+- Tischübernahme / Kellner-Zuordnung
+- Tischdauer und Reservierungsanzeige im Raumplan
+- Vor Ort / Take-away / Lieferung
+- Personenzahl, Gänge, Personenzuordnung, Extras und Sonderwünsche
+- Küchenstatus pro einzelner Position
+- Küchenmonitor mit Wartezeit-Warnung und Küchenbon
+- Take-away-Abholmonitor
+- Produkte ausverkauft/verfügbar schalten
+- Restaurantbestand reduzieren; Storno stellt Bestand wieder her
+- Zutaten, Allergene und Einkaufskosten bei Restaurantartikeln
+- Rechnung komplett / nach Artikeln / nach Person / freiem Betrag teilen
+- mehrere Teilzahlungen, Restbetrag, Trinkgeld und Trinkgeld je Mitarbeiter
+- Reservierungen mit Name, Zeit, Personen, Telefon, Notiz und Tisch
+- Schichten, Start-/Abschlussbestand, Geldeinlage/-entnahme, Kassenbuch
+- Geräteübersicht, Gerätenamen, Sperren/Entsperren, Systemstatus
+- Manager-PIN für Storno (nur Hash serverseitig)
+- Aktivitätsprotokoll
+- JSON-Backup-Export
+- Konfliktschutz bei Raumplan/Bestellstatus
+- Offline-Warteschlange und spätere Synchronisierung
+- Überlastungsgrenze / automatische Bestellpause
+- Restaurant-Speicherfehler behoben (`layout` statt `payload`)
+- bestehender Produkt-Barcode-Scanner unverändert
+- Kunden-QR, digitaler Bon, RoomPlan und Werbe-/Audio-System bleiben enthalten
