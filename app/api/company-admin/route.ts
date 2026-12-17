@@ -1,0 +1,26 @@
+import crypto from 'node:crypto';
+import {auth,db,reply,failure,User} from '../../lib/neon-server';
+export const runtime='nodejs';export const dynamic='force-dynamic';
+const uniq=(values:unknown[])=>[...new Set(values.map(v=>String(v||'').trim()).filter(v=>v.length>0&&v.length<=40))].slice(0,30);
+async function directory(me:User){const global=me.role==='superadmin';const [c,u]=await Promise.all([db.query('select * from public.ks_v16_companies '+(global?'':'where id=$1 ')+'order by created_at',global?[]:[me.company_id]),db.query('select id,company_id,username,display_name,role,active,created_at from public.ks_v16_users '+(global?'':me.company_id?'where company_id=$1 ':'where id=$1 ')+'order by created_at',global?[]:[me.company_id||me.id])]);const users=u.rows.map(x=>({id:x.id,companyId:x.company_id,username:x.username,password:'',displayName:x.display_name,role:x.role,active:x.active,createdAt:Number(x.created_at)}));return {companies:c.rows.map(x=>({id:x.id,name:x.name,code:x.code,createdAt:Number(x.created_at),allowedStores:x.allowed_stores,allowCustomStore:x.allow_custom_store,storeRules:x.store_rules})),users,user:users.find(x=>x.id===me.id)}}
+export async function POST(req:Request){try{
+ const me=await auth(req);if(!me)return reply(401,{ok:false,error:'Bitte neu anmelden.'});const b=await req.json();const action=b.action;
+ if(action==='get_permissions')return reply(200,{ok:true,...await directory(me)});
+ if(action==='create_company'){
+  if(me.role!=='superadmin')return reply(403,{ok:false,error:'Keine Berechtigung.'});const name=String(b.companyName||'').trim(),display=String(b.displayName||'').trim(),username=String(b.username||'').trim().toLowerCase(),password=String(b.password||'');const stores=uniq([...(Array.isArray(b.allowedStores)?b.allowedStores:[]),b.customStoreName]);
+  if(name.length<2||name.length>120||display.length<2||display.length>120||username.length<3||username.length>100||password.length<8||password.length>256||!stores.length)return reply(400,{ok:false,error:'Bitte alle Felder ausfüllen. Passwort mindestens 8 Zeichen.'});
+  const id='company-'+crypto.randomUUID(),uid='user-'+crypto.randomUUID(),code=(name.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5)||'FIRMA')+'-'+crypto.randomBytes(4).toString('hex').toUpperCase(),salt=crypto.randomBytes(16).toString('hex'),hash=crypto.pbkdf2Sync(password,salt,160000,32,'sha256').toString('hex'),now=Date.now();
+  const client=await db.connect();try{await client.query('begin');await client.query('insert into public.ks_v16_companies(id,name,code,created_at,allowed_stores,allow_custom_store) values($1,$2,$3,$4,$5,$6)',[id,name,code,now,stores,b.allowCustomStore===true]);await client.query('insert into public.ks_v16_users(id,company_id,username,password_hash,password_salt,display_name,role,active,created_at) values($1,$2,$3,$4,$5,$6,$7,true,$8)',[uid,id,username,hash,salt,display,'company_admin',now]);await client.query('commit')}catch(e){await client.query('rollback');if(e&&typeof e==='object'&&'code' in e&&e.code==='23505')return reply(409,{ok:false,error:'Benutzername oder Code bereits vergeben.'});throw e}finally{client.release()};return reply(200,{ok:true,companyCode:code,...await directory(me)});
+ }
+ if(me.role==='employee')return reply(403,{ok:false,error:'Keine Berechtigung.'});
+ if(action==='update_company_permissions'){
+  if(me.role!=='superadmin')return reply(403,{ok:false,error:'Keine Berechtigung.'});const stores=uniq(Array.isArray(b.allowedStores)?b.allowedStores:[]);if(!b.companyId||!stores.length)return reply(400,{ok:false,error:'Firma und Kassen angeben.'});await db.query('update public.ks_v16_companies set allowed_stores=$1,allow_custom_store=$2 where id=$3',[stores,b.allowCustomStore===true,String(b.companyId)]);return reply(200,{ok:true,...await directory(me)});
+ }
+ if(action==='update_store_rules'){
+  const id=me.role==='superadmin'?String(b.companyId||''):me.company_id;if(!id)return reply(400,{ok:false,error:'Firma fehlt.'});const cleaned:Record<string,unknown>=Object.create(null);for(const [k,v] of Object.entries(b.storeRules&&typeof b.storeRules==='object'?b.storeRules:{}).slice(0,60)){if(!k||k.length>40||!v||typeof v!=='object')continue;const r=v as Record<string,unknown>;cleaned[k]={cardPayment:r.cardPayment!==false,receiptBarcode:r.receiptBarcode!==false,receiptQr:r.receiptQr!==false,autoProductBarcodes:r.autoProductBarcodes!==false}}await db.query('update public.ks_v16_companies set store_rules=$1::jsonb where id=$2',[JSON.stringify(cleaned),id]);return reply(200,{ok:true,...await directory(me)});
+ }
+ if(action==='add_company_store'){
+  if(!me.company_id)return reply(403,{ok:false,error:'Firma fehlt.'});const name=String(b.name||'').trim();if(name.length<2||name.length>40)return reply(400,{ok:false,error:'Ungültiger Ladenname.'});const r=await db.query('update public.ks_v16_companies set allowed_stores=case when $1=any(allowed_stores) then allowed_stores else array_append(allowed_stores,$1) end where id=$2 and allow_custom_store and (cardinality(allowed_stores)<30 or $1=any(allowed_stores)) returning id',[name,me.company_id]);if(!r.rowCount)return reply(403,{ok:false,error:'Eigene Läden nicht freigegeben oder Limit erreicht.'});return reply(200,{ok:true,...await directory(me)});
+ }
+ return reply(400,{ok:false,error:'Unbekannte Aktion.'});
+}catch(e){return failure(e)}}

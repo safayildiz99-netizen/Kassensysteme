@@ -3,7 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import {useParams} from "next/navigation";
 
-const API="https://uadlijkvzghxkwqgovmd.supabase.co/functions/v1/kassenspiel-public-receipt";
+const API="/api/public-receipt";
 const KEY="sb_publishable_NR3a_qXX01JWHXDpXn1ftw_AD45VMze";
 const money=(value:number)=>new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"}).format(Number(value)||0);
 
