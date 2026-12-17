@@ -1,0 +1,20 @@
+KassenSpiel – Datenimport (Mac)
+
+Nur für die bestehende Supabase-Quelle uadlijkvzghxkwqgovmd und
+Neon-Ziel wandering-base-04699854. Keine Änderungen an Supabase.
+
+1. ZIP entpacken. START-MIGRATION.command im Terminal ausführen.
+   Wenn Doppelklick blockiert ist, Terminal öffnen, "bash " eingeben
+   und die Datei in das Terminal ziehen, dann Enter.
+2. Supabase: Connect → Direct connection (alternativ Session pooler).
+   Vollständigen PostgreSQL-Verbindungsstring inkl. DB-Passwort lokal eingeben.
+3. Neon: Connect → Connection string → Pooling aus.
+   Vollständigen Verbindungsstring lokal eingeben.
+4. Erfolgsmeldung abwarten. Keine Zugangsdaten an ChatGPT senden.
+
+Benötigt Python 3, PostgreSQL-Client 18 oder neuer (psql, pg_dump).
+Wenn Homebrew bereits vorhanden: brew install libpq
+Der Import kann scheitern, wenn Supabase auch direkte SQL-Verbindungen sperrt.
+Der Import überträgt nur die 21 KassenSpiel-Tabellen, keine Storage-Dateien.
+Bei einem Importfehler wird die Importtransaktion zurückgerollt.
+Die Website wird nicht automatisch veröffentlicht oder umgestellt.
